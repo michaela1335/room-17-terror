@@ -1,0 +1,4332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Escape Room 17 - 3D Survival Horror</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Creepster&family=Share+Tech+Mono&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #020203;
+            font-family: 'Inter', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .horror-title {
+            font-family: 'Creepster', cursive;
+            letter-spacing: 0.08em;
+        }
+        .mono-tech {
+            font-family: 'Share Tech Mono', monospace;
+        }
+        @keyframes glitch {
+            0% { transform: translate(0) scale(1); filter: hue-rotate(0deg); }
+            20% { transform: translate(-6px, 4px) scale(1.04); filter: hue-rotate(90deg); }
+            40% { transform: translate(-4px, -5px) scale(0.98); }
+            60% { transform: translate(6px, 4px) scale(1.05); filter: invert(0.2); }
+            80% { transform: translate(4px, -4px) scale(1.01); }
+            100% { transform: translate(0) scale(1); }
+        }
+        .animate-glitch {
+            animation: glitch 0.11s infinite;
+        }
+        .scanlines {
+            background: linear-gradient(
+                rgba(18, 16, 16, 0) 50%,
+                rgba(0, 0, 0, 0.45) 50%
+            );
+            background-size: 100% 4px;
+        }
+        .vignette {
+            box-shadow: inset 0 0 170px rgba(0, 0, 0, 0.97), inset 0 0 60px rgba(0, 0, 0, 0.9);
+        }
+        .film-grain {
+            background-image: radial-gradient(rgba(255,255,255,0.03) 1px, transparent 0);
+            background-size: 3px 3px;
+            opacity: 0.55;
+        }
+        .lens-chrom {
+            box-shadow: inset 0 0 90px rgba(0, 0, 0, 0.92), inset 2px 0 12px rgba(255, 0, 60, 0.08), inset -2px 0 12px rgba(0, 220, 255, 0.08);
+        }
+        .wardrobe-slits {
+            background: repeating-linear-gradient(
+                90deg,
+                rgba(0,0,0,0.98) 0px,
+                rgba(0,0,0,0.98) 14.2%,
+                rgba(0,0,0,0.28) 14.6%,
+                rgba(0,0,0,0.28) 15.8%
+            );
+        }
+        @keyframes panicPulse {
+            0%, 100% { box-shadow: inset 0 0 140px rgba(127, 29, 29, 0.25); }
+            50% { box-shadow: inset 0 0 210px rgba(185, 28, 28, 0.72); }
+        }
+        .panic-vignette {
+            animation: panicPulse 0.75s infinite;
+        }
+        /* Roblox-style Proximity Prompt & Hotbar */
+        .rbx-glass {
+            background: rgba(18, 20, 24, 0.82);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+        }
+        .rbx-slot-active {
+            border-color: #fbbf24 !important;
+            box-shadow: 0 0 14px rgba(251, 191, 36, 0.55);
+        }
+        /* Classic Roblox DOORS Gold & Warm Mahogany UI Theme */
+        .doors-panel {
+            background: linear-gradient(180deg, rgba(16, 18, 22, 0.94) 0%, rgba(8, 9, 12, 0.97) 100%);
+            border: 1.5px solid rgba(148, 163, 184, 0.35);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.92), inset 0 0 18px rgba(148, 163, 184, 0.06);
+        }
+        .doors-prompt {
+            background: rgba(10, 12, 16, 0.94);
+            border: 2px solid #94a3b8;
+            box-shadow: 0 0 24px rgba(148, 163, 184, 0.28);
+        }
+        /* Analog VHS / Aisles of The Locust CRT Overlay */
+        .vhs-hud {
+            text-shadow: 1.5px 0 0 rgba(255, 0, 60, 0.55), -1.5px 0 0 rgba(0, 240, 255, 0.55);
+        }
+        @keyframes vhsTracking {
+            0% { transform: translateY(0); }
+            50% { transform: translateY(2px); }
+            100% { transform: translateY(0); }
+        }
+        .vhs-jitter {
+            animation: vhsTracking 0.14s infinite;
+        }
+    </style>
+</head>
+<body class="text-slate-100">
+    <!-- 3D Viewport Container -->
+    <div id="canvas-container" class="fixed inset-0 w-full h-full"></div>
+
+    <!-- Analog VHS / CRT Scanline, Film Grain & Vignette Overlays -->
+    <div class="fixed inset-0 pointer-events-none scanlines z-10 opacity-70"></div>
+    <div class="fixed inset-0 pointer-events-none film-grain z-10"></div>
+    <div id="vignette-overlay" class="fixed inset-0 pointer-events-none vignette lens-chrom z-10 transition-all duration-300"></div>
+
+    <!-- VHS Camcorder Timestamp Corner (Aisles of The Locust Style) -->
+    <div class="fixed top-3 right-3 pointer-events-none z-20 mono-tech text-xs text-slate-300/75 vhs-hud hidden sm:flex flex-col items-end">
+        <span class="flex items-center gap-1.5 font-bold text-red-500"><span class="w-2 h-2 rounded-full bg-red-600 animate-ping"></span>REC // VHS-SP</span>
+        <span>AISLE-17 [03:17:44 AM]</span>
+    </div>
+
+    <!-- Wardrobe Hiding Slit Overlay -->
+    <div id="wardrobe-overlay" class="hidden fixed inset-0 pointer-events-none wardrobe-slits z-10">
+        <div class="absolute bottom-12 left-1/2 -translate-x-1/2 bg-black/95 border-2 border-slate-500 px-5 py-2 rounded-full text-sm mono-tech text-slate-200 shadow-2xl">
+            HIDING IN LOCKER AISLE — PRESS [E] OR [CLICK] TO EXIT
+        </div>
+    </div>
+
+    <!-- Jumpscare / Flash Overlay -->
+    <div id="jumpscare-overlay" class="hidden fixed inset-0 z-40 bg-black flex flex-col items-center justify-center pointer-events-none">
+        <div id="jumpscare-face" class="text-center animate-glitch">
+            <!-- Dynamic SVG monster face injected via JS -->
+        </div>
+        <h2 id="jumpscare-text" class="horror-title text-6xl md:text-8xl text-red-600 mt-4 tracking-widest drop-shadow-[0_0_35px_rgba(220,38,38,1)]"></h2>
+    </div>
+
+    <!-- Main HUD -->
+    <div id="hud" class="hidden fixed inset-0 pointer-events-none z-20 p-3 md:p-4 flex flex-col justify-between">
+        <!-- Topbar + Sanity/Objective Header -->
+        <div class="flex flex-wrap items-start justify-between gap-3">
+            <!-- Left: Topbar Pill + Sanity & Stamina Card -->
+            <div class="flex items-start gap-2.5">
+                <div class="doors-panel rounded-full px-3 py-2 flex items-center gap-2.5 shadow-lg">
+                    <div class="w-5 h-5 border-[3px] border-slate-200 rounded-[3px] rotate-12 flex items-center justify-center">
+                        <div class="w-1.5 h-1.5 bg-red-500"></div>
+                    </div>
+                    <span class="text-[11px] font-extrabold tracking-wider text-slate-100 uppercase vhs-hud">AISLES // 17</span>
+                </div>
+
+                <!-- Sanity & Stamina Panel -->
+                <div class="doors-panel rounded-xl p-3 w-60 shadow-2xl">
+                    <div class="flex justify-between items-center mb-1">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-300">Sanity</span>
+                        <span id="sanity-value" class="mono-tech text-xs font-bold text-emerald-400">100%</span>
+                    </div>
+                    <div class="w-full h-2 bg-black/80 rounded-full overflow-hidden border border-slate-500/30 mb-2">
+                        <div id="sanity-bar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 100%;"></div>
+                    </div>
+                    <div class="flex justify-between items-center mb-1">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Stamina [Shift]</span>
+                        <span id="stamina-value" class="mono-tech text-[10px] font-bold text-sky-400">100%</span>
+                    </div>
+                    <div class="w-full h-1.5 bg-black/80 rounded-full overflow-hidden border border-slate-500/30">
+                        <div id="stamina-bar" class="h-full bg-sky-400 transition-all duration-100" style="width: 100%;"></div>
+                    </div>
+                    <div class="mt-2.5 pt-2 border-t border-slate-500/20">
+                        <div class="flex items-center justify-between">
+                            <div id="room-title" class="text-[11px] font-extrabold uppercase tracking-widest text-red-400 vhs-hud">AISLE 0017</div>
+                            <div class="flex items-center gap-1 text-[11px] font-bold text-slate-300"><span>📼</span><span id="knobs-value">0</span></div>
+                        </div>
+                        <div id="objective-text" class="text-[11px] text-slate-300/85 mt-0.5 leading-snug">Search the cold fluorescent aisles and unlock the safe.</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Final Escape Countdown Timer (Hidden until Outside) -->
+            <div id="timer-box" class="hidden bg-red-950/90 backdrop-blur-md border-2 border-red-500 rounded-xl px-5 py-2.5 text-center shadow-[0_0_30px_rgba(220,38,38,0.5)]">
+                <div class="text-[10px] uppercase tracking-widest text-red-300 font-bold">BUS DEPARTS IN</div>
+                <div id="escape-timer" class="mono-tech text-3xl md:text-4xl font-bold text-white">60.0s</div>
+            </div>
+
+            <!-- Right: Status Pill -->
+            <div class="doors-panel rounded-xl p-3 min-w-[175px] shadow-2xl hidden sm:block mt-9">
+                <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-500/20 pb-1.5 mb-1.5">
+                    <span>Subject</span>
+                    <span>Sanity</span>
+                </div>
+                <div class="flex items-center justify-between text-xs font-semibold text-slate-100">
+                    <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-red-500"></span>You</span>
+                    <span id="playerlist-sanity" class="mono-tech text-emerald-400">100%</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Center Crosshair & ProximityPrompt Pill -->
+        <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center">
+            <div id="crosshair" class="w-1.5 h-1.5 rounded-full bg-slate-100/90 border border-black/90 transition-transform duration-150"></div>
+            <div id="interact-prompt" class="hidden mt-4 doors-prompt px-4 py-2 rounded-full flex items-center gap-2.5 shadow-2xl whitespace-nowrap">
+                <span class="w-6 h-6 rounded-full bg-slate-200 text-gray-950 font-extrabold text-xs flex items-center justify-center shadow">E</span>
+                <div class="flex flex-col text-left">
+                    <span id="interact-action" class="text-xs font-extrabold text-slate-100 leading-none uppercase tracking-wide">Interact</span>
+                    <span id="interact-object" class="text-[10px] text-slate-300 leading-tight mt-0.5">Object</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Bar: Dialogue Box, Monster Warning & Hotbar -->
+        <div class="flex flex-col items-center gap-2.5">
+            <div id="warning-banner" class="hidden bg-red-950/90 border border-red-500 text-red-200 px-4 py-2 rounded-lg text-xs md:text-sm font-bold tracking-wider uppercase animate-pulse shadow-lg">
+                FLUORESCENTS FLICKERING — HIDE IN A LOCKER WARDROBE!
+            </div>
+
+            <div id="dialogue-box" class="hidden max-w-xl w-full doors-panel rounded-xl p-3.5 text-center shadow-2xl">
+                <div id="dialogue-speaker" class="text-xs font-bold uppercase tracking-widest text-red-400 mb-1">Note</div>
+                <p id="dialogue-text" class="text-sm md:text-base text-slate-100 leading-relaxed"></p>
+            </div>
+
+            <!-- Bottom Hotbar ([1] Flashlight + Key Slots) -->
+            <div id="roblox-hotbar" class="hidden md:flex items-center gap-2">
+                <div id="hotbar-slot-1" class="doors-panel rbx-slot-active w-14 h-14 rounded-xl p-1.5 flex flex-col justify-between items-center relative">
+                    <span class="self-start text-[10px] font-bold text-slate-400 leading-none">1</span>
+                    <span class="text-lg leading-none">🔦</span>
+                    <span class="text-[9px] font-semibold text-slate-100 truncate w-full text-center">Flashlight</span>
+                </div>
+                <div id="inventory-list" class="flex items-center gap-2">
+                    <!-- Dynamic Key Slots injected here -->
+                </div>
+            </div>
+
+            <!-- Mobile / Quick Touch Controls -->
+            <div class="pointer-events-auto flex md:hidden items-center justify-between w-full px-2 pb-1">
+                <div class="grid grid-cols-3 gap-1.5 w-32 h-32">
+                    <div></div>
+                    <button id="btn-w" class="bg-white/15 active:bg-white/30 rounded-lg flex items-center justify-center font-bold">W</button>
+                    <div></div>
+                    <button id="btn-a" class="bg-white/15 active:bg-white/30 rounded-lg flex items-center justify-center font-bold">A</button>
+                    <button id="btn-s" class="bg-white/15 active:bg-white/30 rounded-lg flex items-center justify-center font-bold">S</button>
+                    <button id="btn-d" class="bg-white/15 active:bg-white/30 rounded-lg flex items-center justify-center font-bold">D</button>
+                </div>
+                <button id="btn-interact-mobile" class="bg-red-700/85 active:bg-red-600 text-white font-bold px-5 py-4 rounded-xl shadow-lg">
+                    INTERACT [E]
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PIN Entry Modal (Computer & Safe) -->
+    <div id="keypad-modal" class="hidden fixed inset-0 z-30 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-gray-950 border-2 border-slate-600 rounded-2xl max-w-sm w-full p-6 shadow-2xl">
+            <div class="flex justify-between items-center mb-2">
+                <h3 id="modal-title" class="mono-tech text-lg font-bold text-emerald-400">TERMINAL ACCESS</h3>
+                <button id="modal-close" class="text-gray-400 hover:text-white text-sm font-bold px-2 py-1 rounded bg-gray-800">ESC</button>
+            </div>
+            <p id="modal-subtitle" class="text-xs text-gray-400 mb-4">Enter 4-digit security PIN.</p>
+
+            <!-- Digital PIN Screen -->
+            <div class="bg-black border border-emerald-500/40 rounded-xl p-4 mb-4 text-center">
+                <div id="pin-display" class="mono-tech text-3xl tracking-[0.4em] text-emerald-400 font-bold">_ _ _ _</div>
+                <div id="pin-feedback" class="text-xs text-red-400 mt-1 h-4"></div>
+            </div>
+
+            <!-- Keypad Grid -->
+            <div class="grid grid-cols-3 gap-2.5 mb-3">
+                <button class="keypad-btn bg-gray-900 hover:bg-gray-800 active:bg-gray-700 border border-gray-700 rounded-xl py-3 mono-tech text-xl font-bold" data-key="1">1</button>
+                <button class="keypad-btn bg-gray-900 hover:bg-gray-800 active:bg-gray-700 border border-gray-700 rounded-xl py-3 mono-tech text-xl font-bold" data-key="2">2</button>
+                <button class="keypad-btn bg-gray-900 hover:bg-gray-800 active:bg-gray-700 border border-gray-700 rounded-xl py-3 mono-tech text-xl font-bold" data-key="3">3</button>
+                <button class="keypad-btn bg-gray-900 hover:bg-gray-800 active:bg-gray-700 border border-gray-700 rounded-xl py-3 mono-tech text-xl font-bold" data-key="4">4</button>
+                <button class="keypad-btn bg-gray-900 hover:bg-gray-800 active:bg-gray-700 border border-gray-700 rounded-xl py-3 mono-tech text-xl font-bold" data-key="5">5</button>
+                <button class="keypad-btn bg-gray-900 hover:bg-gray-800 active:bg-gray-700 border border-gray-700 rounded-xl py-3 mono-tech text-xl font-bold" data-key="6">6</button>
+                <button class="keypad-btn bg-gray-900 hover:bg-gray-800 active:bg-gray-700 border border-gray-700 rounded-xl py-3 mono-tech text-xl font-bold" data-key="7">7</button>
+                <button class="keypad-btn bg-gray-900 hover:bg-gray-800 active:bg-gray-700 border border-gray-700 rounded-xl py-3 mono-tech text-xl font-bold" data-key="8">8</button>
+                <button class="keypad-btn bg-gray-900 hover:bg-gray-800 active:bg-gray-700 border border-gray-700 rounded-xl py-3 mono-tech text-xl font-bold" data-key="9">9</button>
+                <button id="keypad-clear" class="bg-red-950/70 hover:bg-red-900/80 border border-red-800 rounded-xl py-3 mono-tech text-sm font-bold text-red-300">CLR</button>
+                <button class="keypad-btn bg-gray-900 hover:bg-gray-800 active:bg-gray-700 border border-gray-700 rounded-xl py-3 mono-tech text-xl font-bold" data-key="0">0</button>
+                <button id="keypad-enter" class="bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-700 rounded-xl py-3 mono-tech text-sm font-bold text-emerald-300">ENT</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Note Viewer Modal -->
+    <div id="note-modal" class="hidden fixed inset-0 z-30 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-[#e8dfc8] text-gray-900 rounded-xl max-w-md w-full p-6 shadow-2xl border-4 border-[#b8ad94] relative">
+            <h3 id="note-title" class="font-bold text-lg uppercase tracking-wider border-b-2 border-gray-400 pb-2 mb-3">Torn Scrap of Paper</h3>
+            <p id="note-body" class="mono-tech text-base leading-relaxed whitespace-pre-line font-semibold text-gray-800"></p>
+            <button id="note-close" class="mt-6 w-full bg-gray-900 hover:bg-gray-800 text-white font-bold py-2.5 rounded-lg transition">Put Down [ESC / Click]</button>
+        </div>
+    </div>
+
+    <!-- Start Overlay -->
+    <div id="start-screen" class="fixed inset-0 z-50 bg-[#040507]/95 flex flex-col items-center justify-center p-6 text-center">
+        <div class="max-w-xl w-full doors-panel rounded-2xl p-8 shadow-[0_0_90px_rgba(0,0,0,1)]">
+            <div class="inline-flex items-center gap-2 bg-red-500/15 border border-red-400/35 px-3.5 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-widest text-red-300 mb-3">
+                <span class="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping"></span>
+                ANALOG HORROR // VHS EDITION
+            </div>
+            <h1 class="horror-title text-6xl md:text-7xl text-slate-100 mb-4 drop-shadow-[0_0_25px_rgba(220,38,38,0.75)] vhs-hud">AISLES OF THE LOCUST</h1>
+            <p class="text-sm text-slate-300 mb-6 leading-relaxed">
+                Wake up trapped inside the cold, flickering fluorescent aisles of <span class="text-red-400 font-bold">Room 17</span>. Decipher the scattered notes, hide inside steel locker wardrobes when Seek or Rush stalks the aisles, and outrun <span class="text-white font-bold">The Locust</span> before it reaches you.
+            </p>
+
+            <div class="grid grid-cols-2 gap-3 text-left bg-black/70 border border-slate-500/25 rounded-xl p-4 mb-6 text-xs text-slate-200">
+                <div><span class="text-red-400 font-bold">W A S D</span> — Move</div>
+                <div><span class="text-red-400 font-bold">Mouse / Arrows</span> — Look Around</div>
+                <div><span class="text-red-400 font-bold">E / Left Click</span> — Interact / Hide</div>
+                <div><span class="text-red-400 font-bold">Shift / F</span> — Sprint / Flashlight</div>
+            </div>
+
+            <button id="start-btn" class="w-full bg-red-700 hover:bg-red-600 active:bg-red-800 text-white font-extrabold py-4 rounded-xl text-lg tracking-wider uppercase transition shadow-[0_0_30px_rgba(220,38,38,0.5)]">
+                Enter Aisle 17
+            </button>
+        </div>
+    </div>
+
+    <!-- Win Screen -->
+    <div id="win-screen" class="hidden fixed inset-0 z-50 bg-[#0b0705]/95 flex flex-col items-center justify-center p-6 text-center">
+        <div class="max-w-md w-full doors-panel rounded-2xl p-8 shadow-2xl">
+            <div class="text-xs font-extrabold uppercase tracking-[0.25em] text-amber-400 mb-2">ESCAPED DOOR 0020</div>
+            <h2 class="horror-title text-6xl text-amber-300 mb-3">YOU SURVIVED</h2>
+            <p class="text-amber-100 text-sm mb-2">You boarded the <span class="text-amber-400 font-bold">Island Bay 1</span> bus and escaped the Hotel.</p>
+            <p class="text-xs text-amber-200/80 mb-6">Remaining Sanity: <span id="win-sanity" class="mono-tech text-emerald-400 font-bold">100%</span></p>
+            <button id="play-again-btn" class="w-full bg-[#b47b38] hover:bg-[#c98c44] text-gray-950 font-extrabold py-3.5 rounded-xl uppercase tracking-wider transition">
+                Play Again
+            </button>
+        </div>
+    </div>
+
+    <!-- Game Over Screen (Roblox DOORS Guiding Light Death Screen Style) -->
+    <div id="gameover-screen" class="hidden fixed inset-0 z-50 bg-[#04101c]/95 flex flex-col items-center justify-center p-6 text-center">
+        <div class="max-w-lg w-full bg-[#061829]/95 border-2 border-cyan-400/50 rounded-2xl p-8 shadow-[0_0_80px_rgba(34,211,238,0.28)]">
+            <div class="text-xs font-extrabold uppercase tracking-[0.28em] text-cyan-300 mb-2">GUIDING LIGHT</div>
+            <h2 class="horror-title text-6xl text-white mb-3 drop-shadow-[0_0_20px_rgba(34,211,238,0.85)]">YOU DIED</h2>
+            <p id="gameover-reason" class="text-cyan-100 text-sm mb-4 leading-relaxed">Your sanity shattered into the darkness.</p>
+            <div id="guiding-tip" class="bg-cyan-950/60 border border-cyan-500/40 rounded-xl p-3.5 text-xs text-cyan-200 mb-6 italic">
+                "When the lights flicker violently or you hear loud banging, hide inside a slatted Wooden Wardrobe immediately."
+            </div>
+            <button id="retry-btn" class="w-full bg-cyan-600 hover:bg-cyan-500 text-gray-950 font-extrabold py-3.5 rounded-xl uppercase tracking-wider transition shadow-[0_0_25px_rgba(34,211,238,0.45)]">
+                Play Again
+            </button>
+        </div>
+    </div>
+
+<script>
+/**
+ * ============================================================================
+ * HIGH-RESOLUTION PROCEDURAL PBR TEXTURES (Diffuse, Bump & Roughness Maps)
+ * ============================================================================
+ */
+function createTextTexture(width, height, bgColor, drawFn) {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(0, 0, width, height);
+    drawFn(ctx, width, height);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.anisotropy = 8;
+    tex.needsUpdate = true;
+    return tex;
+}
+
+// Rich fibrous wood grain diffuse + bump + roughness maps
+function createWoodGrainMaps(baseRGB = [62, 24, 14], darkRGB = [26, 9, 5], highlightRGB = [105, 48, 26]) {
+    const size = 1024;
+    const diffCanvas = document.createElement('canvas');
+    const bumpCanvas = document.createElement('canvas');
+    const roughCanvas = document.createElement('canvas');
+    diffCanvas.width = bumpCanvas.width = roughCanvas.width = size;
+    diffCanvas.height = bumpCanvas.height = roughCanvas.height = size;
+
+    const dCtx = diffCanvas.getContext('2d');
+    const bCtx = bumpCanvas.getContext('2d');
+    const rCtx = roughCanvas.getContext('2d');
+
+    dCtx.fillStyle = `rgb(${baseRGB[0]},${baseRGB[1]},${baseRGB[2]})`;
+    dCtx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = '#808080';
+    bCtx.fillRect(0, 0, size, size);
+    rCtx.fillStyle = '#787878';
+    rCtx.fillRect(0, 0, size, size);
+
+    // Organic wood grain fibers & knots
+    for (let y = 0; y < size; y += 2) {
+        const wave = Math.sin(y * 0.035) * 14 + Math.cos(y * 0.012) * 22;
+        const streak = (Math.sin(y * 0.19 + wave * 0.1) + 1) * 0.5;
+        const r = Math.round(darkRGB[0] + (highlightRGB[0] - darkRGB[0]) * streak);
+        const g = Math.round(darkRGB[1] + (highlightRGB[1] - darkRGB[1]) * streak);
+        const b = Math.round(darkRGB[2] + (highlightRGB[2] - darkRGB[2]) * streak);
+        dCtx.fillStyle = `rgba(${r},${g},${b},0.42)`;
+        dCtx.fillRect(0, y, size, 2);
+
+        const bv = Math.round(105 + streak * 48);
+        bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+        bCtx.fillRect(0, y, size, 2);
+
+        const rv = Math.round(95 + (1 - streak) * 65);
+        rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+        rCtx.fillRect(0, y, size, 2);
+    }
+
+    // Fine surface scratches, age cracks & dust wear
+    for (let i = 0; i < 420; i++) {
+        const sx = Math.random() * size;
+        const sy = Math.random() * size;
+        const len = 15 + Math.random() * 90;
+        const ang = (Math.random() - 0.5) * 0.25;
+        dCtx.strokeStyle = Math.random() > 0.5 ? 'rgba(18, 6, 3, 0.38)' : 'rgba(145, 92, 58, 0.18)';
+        dCtx.lineWidth = 1 + Math.random() * 1.5;
+        dCtx.beginPath();
+        dCtx.moveTo(sx, sy);
+        dCtx.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+        dCtx.stroke();
+
+        bCtx.strokeStyle = 'rgba(45,45,45,0.45)';
+        bCtx.beginPath();
+        bCtx.moveTo(sx, sy);
+        bCtx.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+        bCtx.stroke();
+    }
+
+    const map = new THREE.CanvasTexture(diffCanvas);
+    const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+    const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+    [map, bumpMap, roughnessMap].forEach((t) => {
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.anisotropy = 8;
+    });
+    return { map, bumpMap, roughnessMap };
+}
+
+// Woven Luxury Hotel Carpet Runner + Aged Oak Plank Borders (1024x1024 PBR)
+function createHotelFloorMaps() {
+    const size = 1024;
+    const diffCanvas = document.createElement('canvas');
+    const bumpCanvas = document.createElement('canvas');
+    diffCanvas.width = bumpCanvas.width = size;
+    diffCanvas.height = bumpCanvas.height = size;
+
+    const ctx = diffCanvas.getContext('2d');
+    const bCtx = bumpCanvas.getContext('2d');
+
+    // Outer aged oak floorboards
+    ctx.fillStyle = '#241109';
+    ctx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = '#707070';
+    bCtx.fillRect(0, 0, size, size);
+
+    for (let y = 0; y < size; y += 4) {
+        const g = 18 + Math.floor(Math.random() * 16);
+        ctx.fillStyle = `rgb(${g + 18}, ${g + 4}, ${g - 4})`;
+        ctx.fillRect(0, y, size, 4);
+    }
+    ctx.strokeStyle = '#0f0603';
+    ctx.lineWidth = 4;
+    for (let x = 0; x < size; x += 64) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, size); ctx.stroke();
+        bCtx.strokeStyle = '#252525';
+        bCtx.beginPath(); bCtx.moveTo(x, 0); bCtx.lineTo(x, size); bCtx.stroke();
+    }
+    for (let y = 0; y < size; y += 128) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(size, y); ctx.stroke();
+    }
+
+    // Center plush crimson & gold Victorian hotel carpet runner
+    const pad = 136;
+    const cw = size - pad * 2;
+    ctx.fillStyle = '#581113';
+    ctx.fillRect(pad, 0, cw, size);
+
+    // Woven fabric micro-tuft bump texture
+    for (let y = 0; y < size; y += 4) {
+        for (let x = pad; x < size - pad; x += 4) {
+            const v = 115 + Math.floor(Math.random() * 55);
+            bCtx.fillStyle = `rgb(${v},${v},${v})`;
+            bCtx.fillRect(x, y, 3, 3);
+        }
+    }
+
+    // Intricate gold & black runner borders
+    ctx.fillStyle = '#1c0707';
+    ctx.fillRect(pad + 10, 0, 26, size);
+    ctx.fillRect(size - pad - 36, 0, 26, size);
+    ctx.fillStyle = '#b97c36';
+    ctx.fillRect(pad + 15, 0, 6, size);
+    ctx.fillRect(pad + 26, 0, 4, size);
+    ctx.fillRect(size - pad - 21, 0, 6, size);
+    ctx.fillRect(size - pad - 30, 0, 4, size);
+
+    // Repeating diamond trellis & medallion motifs
+    ctx.strokeStyle = 'rgba(214, 148, 66, 0.48)';
+    ctx.lineWidth = 6;
+    const step = 128;
+    for (let y = -size; y < size * 2; y += step) {
+        ctx.beginPath();
+        ctx.moveTo(pad + 42, y);
+        ctx.lineTo(size - pad - 42, y + cw);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(size - pad - 42, y);
+        ctx.lineTo(pad + 42, y + cw);
+        ctx.stroke();
+    }
+
+    // Realistic foot-traffic dirt & shadow wear along runner center
+    const wearGrad = ctx.createLinearGradient(0, 0, size, 0);
+    wearGrad.addColorStop(0, 'rgba(0,0,0,0.65)');
+    wearGrad.addColorStop(0.14, 'rgba(0,0,0,0.2)');
+    wearGrad.addColorStop(0.5, 'rgba(15,8,5,0.28)');
+    wearGrad.addColorStop(0.86, 'rgba(0,0,0,0.2)');
+    wearGrad.addColorStop(1, 'rgba(0,0,0,0.65)');
+    ctx.fillStyle = wearGrad;
+    ctx.fillRect(0, 0, size, size);
+
+    const map = new THREE.CanvasTexture(diffCanvas);
+    const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+    [map, bumpMap].forEach((t) => {
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.anisotropy = 8;
+    });
+    return { map, bumpMap };
+}
+
+// Detailed Mahogany Wainscoting & Aged Damask Wall Texture (1024x1024)
+function createHotelWallMaps() {
+    const wood = createWoodGrainMaps([68, 25, 16], [32, 10, 6], [112, 48, 28]);
+    const size = 1024;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(wood.map.image, 0, 0);
+
+    // Upper aged crimson-mahogany silk wallcovering with subtle water stains
+    ctx.fillStyle = 'rgba(78, 24, 18, 0.58)';
+    ctx.fillRect(0, 0, size, size * 0.6);
+
+    ctx.strokeStyle = 'rgba(195, 120, 65, 0.16)';
+    ctx.lineWidth = 3;
+    for (let y = 24; y < size * 0.58; y += 96) {
+        for (let x = 24; x < size; x += 96) {
+            ctx.beginPath();
+            ctx.moveTo(x + 36, y);
+            ctx.lineTo(x + 72, y + 36);
+            ctx.lineTo(x + 36, y + 72);
+            ctx.lineTo(x, y + 36);
+            ctx.closePath();
+            ctx.stroke();
+        }
+    }
+
+    // Carved dado rail molding
+    ctx.fillStyle = '#1d0a05';
+    ctx.fillRect(0, size * 0.59, size, 28);
+    ctx.fillStyle = '#8b4c29';
+    ctx.fillRect(0, size * 0.596, size, 8);
+
+    // Lower recessed wainscoting panels with beveled shadow frames
+    for (let px = 32; px < size - 32; px += 248) {
+        ctx.fillStyle = 'rgba(18, 6, 3, 0.55)';
+        ctx.fillRect(px, size * 0.65, 200, size * 0.29);
+        ctx.strokeStyle = '#753c1e';
+        ctx.lineWidth = 5;
+        ctx.strokeRect(px + 8, size * 0.66, 184, size * 0.27);
+        ctx.strokeStyle = '#140502';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(px + 18, size * 0.675, 164, size * 0.24);
+    }
+
+    // Grime & water stain streaks near ceiling and baseboard
+    const stainGrad = ctx.createLinearGradient(0, 0, 0, size);
+    stainGrad.addColorStop(0, 'rgba(5, 2, 1, 0.68)');
+    stainGrad.addColorStop(0.18, 'rgba(0, 0, 0, 0)');
+    stainGrad.addColorStop(0.85, 'rgba(0, 0, 0, 0.12)');
+    stainGrad.addColorStop(1, 'rgba(5, 2, 1, 0.75)');
+    ctx.fillStyle = stainGrad;
+    ctx.fillRect(0, 0, size, size);
+
+    const map = new THREE.CanvasTexture(canvas);
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.anisotropy = 8;
+    return { map, bumpMap: wood.bumpMap, roughnessMap: wood.roughnessMap };
+}
+
+// Photorealistic Scuffed Supermarket Ceramic Tiles + Grout + Gloss Variation (1024x1024)
+function createSupermarketFloorMaps() {
+    const size = 1024;
+    const diffCanvas = document.createElement('canvas');
+    const bumpCanvas = document.createElement('canvas');
+    const roughCanvas = document.createElement('canvas');
+    diffCanvas.width = bumpCanvas.width = roughCanvas.width = size;
+    diffCanvas.height = bumpCanvas.height = roughCanvas.height = size;
+
+    const ctx = diffCanvas.getContext('2d');
+    const bCtx = bumpCanvas.getContext('2d');
+    const rCtx = roughCanvas.getContext('2d');
+
+    ctx.fillStyle = '#4b5563';
+    ctx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = '#303030';
+    bCtx.fillRect(0, 0, size, size);
+    rCtx.fillStyle = '#d0d0d0';
+    rCtx.fillRect(0, 0, size, size);
+
+    const tile = 128;
+    for (let y = 0; y < size; y += tile) {
+        for (let x = 0; x < size; x += tile) {
+            const base = 158 + Math.floor((Math.random() - 0.5) * 18);
+            ctx.fillStyle = `rgb(${base}, ${base + 3}, ${base + 7})`;
+            ctx.fillRect(x + 3, y + 3, tile - 6, tile - 6);
+
+            // Subtle terrazzo speckle inside each ceramic tile
+            for (let s = 0; s < 45; s++) {
+                ctx.fillStyle = Math.random() > 0.5 ? 'rgba(90,98,110,0.22)' : 'rgba(235,240,245,0.25)';
+                ctx.fillRect(x + 5 + Math.random() * (tile - 10), y + 5 + Math.random() * (tile - 10), 2, 2);
+            }
+
+            bCtx.fillStyle = '#929292';
+            bCtx.fillRect(x + 3, y + 3, tile - 6, tile - 6);
+
+            // Polished wax reflection center vs worn matte edges
+            const rv = 70 + Math.floor(Math.random() * 45);
+            rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+            rCtx.fillRect(x + 6, y + 6, tile - 12, tile - 12);
+        }
+    }
+
+    // Rubber shoe scuff marks & shopping cart wheel tracks
+    for (let i = 0; i < 85; i++) {
+        ctx.strokeStyle = 'rgba(30, 35, 42, 0.24)';
+        ctx.lineWidth = 2 + Math.random() * 3;
+        const sx = Math.random() * size;
+        const sy = Math.random() * size;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.quadraticCurveTo(sx + 20, sy + 18, sx + 45, sy + (Math.random() - 0.5) * 30);
+        ctx.stroke();
+    }
+
+    const map = new THREE.CanvasTexture(diffCanvas);
+    const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+    const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+    [map, bumpMap, roughnessMap].forEach((t) => {
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.anisotropy = 8;
+    });
+    return { map, bumpMap, roughnessMap };
+}
+
+// Detailed Supermarket Product Label Atlas (Cereal, Soup Cans, Detergent, Sodas)
+function createProductLabelTextures() {
+    const brands = [
+        { bg: '#b91c1c', stripe: '#fef08a', title: 'CRUNCH', sub: 'TOASTED OATS' },
+        { bg: '#1d4ed8', stripe: '#ffffff', title: 'FROST', sub: 'CORN FLAKES' },
+        { bg: '#15803d', stripe: '#bbf7d0', title: 'GARDEN', sub: 'TOMATO SOUP' },
+        { bg: '#d97706', stripe: '#1e293b', title: 'HONEY', sub: 'WHOLE GRAIN' },
+        { bg: '#f8fafc', stripe: '#dc2626', title: 'MILK', sub: 'FULL CREAM 2L' },
+        { bg: '#4338ca', stripe: '#38bdf8', title: 'CLEAN', sub: 'LAUNDRY WASH' },
+        { bg: '#7f1d1d', stripe: '#fca5a5', title: 'BEANS', sub: 'RICH SAUCE' },
+        { bg: '#0f172a', stripe: '#f59e0b', title: 'ROAST', sub: 'DARK COFFEE' }
+    ];
+    return brands.map((b) =>
+        createTextTexture(128, 128, b.bg, (ctx, w, h) => {
+            ctx.fillStyle = b.stripe;
+            ctx.fillRect(0, 18, w, 34);
+            ctx.fillStyle = b.bg === '#f8fafc' ? '#111827' : '#ffffff';
+            ctx.font = 'bold 20px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(b.title, w / 2, 82);
+            ctx.font = 'bold 11px monospace';
+            ctx.fillText(b.sub, w / 2, 104);
+            // Barcode & shelf wear
+            ctx.fillStyle = 'rgba(0,0,0,0.22)';
+            ctx.fillRect(0, 0, w, h);
+        })
+    );
+}
+
+/**
+ * ============================================================================
+ * PROCEDURAL WEB AUDIO ENGINE (Drones, Footsteps, Seek Bangs, Rush Wind, Screeches)
+ * ============================================================================
+ */
+class HorrorAudio {
+    constructor() {
+        this.ctx = null;
+        this.masterGain = null;
+        this.ambientOsc = null;
+        this.heartbeatTimer = 0;
+    }
+
+    init() {
+        if (this.ctx) {
+            if (this.ctx.state === 'suspended') this.ctx.resume();
+            return;
+        }
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = 0.72;
+        this.masterGain.connect(this.ctx.destination);
+        this.startAmbientDrone();
+    }
+
+    startAmbientDrone() {
+        if (!this.ctx) return;
+        const osc1 = this.ctx.createOscillator();
+        const osc2 = this.ctx.createOscillator();
+        const subOsc = this.ctx.createOscillator();
+        const filter = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+
+        osc1.type = 'sawtooth';
+        osc1.frequency.value = 38;
+        osc2.type = 'triangle';
+        osc2.frequency.value = 41.2;
+        subOsc.type = 'sine';
+        subOsc.frequency.value = 28;
+
+        filter.type = 'lowpass';
+        filter.frequency.value = 115;
+
+        gain.gain.value = 0.18;
+
+        osc1.connect(filter);
+        osc2.connect(filter);
+        subOsc.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.masterGain);
+
+        osc1.start();
+        osc2.start();
+        subOsc.start();
+        this.ambientOsc = { osc1, osc2, subOsc, gain };
+
+        // Subtle electrical fluorescent hum
+        this.playNoiseBurst(0.25, 180, 0.04, 0.1);
+    }
+
+    playHeartbeat(intensity = 1.0) {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        [0, 0.18].forEach((offset, i) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(i === 0 ? 62 : 50, now + offset);
+            osc.frequency.exponentialRampToValueAtTime(22, now + offset + 0.14);
+            gain.gain.setValueAtTime((i === 0 ? 0.55 : 0.38) * intensity, now + offset);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.15);
+            osc.connect(gain);
+            gain.connect(this.masterGain);
+            osc.start(now + offset);
+            osc.stop(now + offset + 0.16);
+        });
+    }
+
+    playFlashlightClick() {
+        this.playBeep(1600, 0.025, 'square', 0.14);
+        setTimeout(() => this.playBeep(2100, 0.02, 'square', 0.1), 25);
+    }
+
+    playBeep(freq = 800, duration = 0.08, type = 'sine', vol = 0.2) {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + duration);
+    }
+
+    playFootstep() {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(95 + Math.random() * 25, now);
+        osc.frequency.exponentialRampToValueAtTime(30, now + 0.09);
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 0.09);
+    }
+
+    playDoorCreak() {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.linearRampToValueAtTime(85, now + 0.45);
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 0.45);
+    }
+
+    // Iconic Roblox DOORS Guiding Light crystalline shimmer chime
+    playGuidingLightChime() {
+        if (!this.ctx) return;
+        const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+        notes.forEach((freq, idx) => {
+            const now = this.ctx.currentTime + idx * 0.085;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now);
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.16, now + 0.04);
+            gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.95);
+            osc.connect(gain);
+            gain.connect(this.masterGain);
+            osc.start(now);
+            osc.stop(now + 1.0);
+        });
+    }
+
+    // Key pickup metallic jingle
+    playKeyJingle() {
+        if (!this.ctx) return;
+        [2400, 3100, 2750].forEach((freq, i) => {
+            const now = this.ctx.currentTime + i * 0.055;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now);
+            gain.gain.setValueAtTime(0.18, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+            osc.connect(gain);
+            gain.connect(this.masterGain);
+            osc.start(now);
+            osc.stop(now + 0.15);
+        });
+    }
+
+    // 3 loud banging sounds for Seek warning
+    playSeekBangs() {
+        if (!this.ctx) return;
+        [0, 0.55, 1.1].forEach((offset) => {
+            const now = this.ctx.currentTime + offset;
+            // Heavy low thud
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(125, now);
+            osc.frequency.exponentialRampToValueAtTime(24, now + 0.35);
+            gain.gain.setValueAtTime(0.95, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+            osc.connect(gain);
+            gain.connect(this.masterGain);
+            osc.start(now);
+            osc.stop(now + 0.4);
+
+            // Metallic rattle noise
+            this.playNoiseBurst(0.22, 600, 0.5, offset);
+        });
+    }
+
+    // Rushing wind sound for Rush
+    playRushWind(duration = 3.2) {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const bufferSize = this.ctx.sampleRate * duration;
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+            data[i] = Math.random() * 2 - 1;
+        }
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.Q.value = 3.5;
+        filter.frequency.setValueAtTime(180, now);
+        filter.frequency.exponentialRampToValueAtTime(950, now + duration * 0.55);
+        filter.frequency.exponentialRampToValueAtTime(140, now + duration);
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.01, now);
+        gain.gain.linearRampToValueAtTime(0.75, now + duration * 0.5);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.masterGain);
+        noise.start(now);
+    }
+
+    playNoiseBurst(duration = 0.3, filterFreq = 1000, vol = 0.4, delay = 0) {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime + delay;
+        const bufferSize = Math.floor(this.ctx.sampleRate * duration);
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+        const src = this.ctx.createBufferSource();
+        src.buffer = buffer;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = filterFreq;
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.masterGain);
+        src.start(now);
+    }
+
+    playScreech(duration = 1.1) {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const freqs = [420, 666, 980, 1450];
+        freqs.forEach((f, idx) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = idx % 2 === 0 ? 'sawtooth' : 'square';
+            osc.frequency.setValueAtTime(f, now);
+            osc.frequency.linearRampToValueAtTime(f * 1.45, now + 0.15);
+            osc.frequency.exponentialRampToValueAtTime(f * 0.55, now + duration);
+
+            gain.gain.setValueAtTime(0.28, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+            osc.connect(gain);
+            gain.connect(this.masterGain);
+            osc.start(now);
+            osc.stop(now + duration);
+        });
+        this.playNoiseBurst(duration * 0.8, 2800, 0.55, 0);
+    }
+
+    playAlarmPulse() {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(780, now);
+        osc.frequency.linearRampToValueAtTime(520, now + 0.35);
+        gain.gain.setValueAtTime(0.25, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 0.4);
+    }
+}
+
+/**
+ * ============================================================================
+ * PROCEDURAL CANVAS TEXTURES (Whiteboards, Notes, Screens, Bus Sign, Surfaces)
+ * ============================================================================
+ */
+function createTextTexture(width, height, bgColor, drawFn) {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(0, 0, width, height);
+    drawFn(ctx, width, height);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.needsUpdate = true;
+    return tex;
+}
+
+function createBumpTexture(scale = 2, contrast = 0.35) {
+    return createTextTexture(256, 256, '#808080', (ctx, w, h) => {
+        for (let y = 0; y < h; y += scale) {
+            for (let x = 0; x < w; x += scale) {
+                const v = Math.floor(128 + (Math.random() - 0.5) * 255 * contrast);
+                ctx.fillStyle = `rgb(${v},${v},${v})`;
+                ctx.fillRect(x, y, scale, scale);
+            }
+        }
+    });
+}
+
+function createWallPostersTexture() {
+    return createTextTexture(1024, 256, '#1e242b', (ctx, w, h) => {
+        ctx.fillStyle = '#0f1318';
+        ctx.fillRect(0, 0, w, h);
+        const colors = ['#cbd5e1', '#94a3b8', '#e2e8f0', '#64748b'];
+        for (let i = 0; i < 16; i++) {
+            const x = 18 + i * 62;
+            ctx.fillStyle = colors[i % colors.length];
+            ctx.fillRect(x, 18, 50, 68);
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(x + 6, 26, 38, 12);
+        }
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+        ctx.fillRect(0, 0, w, h);
+    });
+}
+
+// Luxury Hotel Floor: Dark Oak Wood Planks Framing Crimson & Gold Diamond Patterned Runner (LobbyNew.webp)
+function createHotelCarpetTexture() {
+    return createTextTexture(512, 512, '#2a150c', (ctx, w, h) => {
+        // Outer dark wooden plank borders (left & right)
+        ctx.fillStyle = '#24120a';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#140905';
+        ctx.lineWidth = 3;
+        for (let y = 0; y < h; y += 32) {
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(w, y);
+            ctx.stroke();
+        }
+        for (let x = 0; x < w; x += 64) {
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, h);
+            ctx.stroke();
+        }
+
+        // Center crimson & gold diamond-patterned hotel carpet runner
+        const pad = 74;
+        const cw = w - pad * 2;
+        ctx.fillStyle = '#5c1414';
+        ctx.fillRect(pad, 0, cw, h);
+
+        // Gold border trim
+        ctx.fillStyle = '#b87a35';
+        ctx.fillRect(pad + 6, 0, 8, h);
+        ctx.fillRect(w - pad - 14, 0, 8, h);
+
+        // Diamond lattice pattern
+        ctx.strokeStyle = 'rgba(217, 146, 62, 0.42)';
+        ctx.lineWidth = 4;
+        const step = 64;
+        for (let y = -h; y < h * 2; y += step) {
+            ctx.beginPath();
+            ctx.moveTo(pad + 14, y);
+            ctx.lineTo(w - pad - 14, y + cw);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(w - pad - 14, y);
+            ctx.lineTo(pad + 14, y + cw);
+            ctx.stroke();
+        }
+
+        // Subtle worn shadow vignette
+        const grad = ctx.createLinearGradient(0, 0, w, 0);
+        grad.addColorStop(0, 'rgba(0,0,0,0.55)');
+        grad.addColorStop(0.2, 'rgba(0,0,0,0.08)');
+        grad.addColorStop(0.8, 'rgba(0,0,0,0.08)');
+        grad.addColorStop(1, 'rgba(0,0,0,0.55)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+    });
+}
+
+// Luxury Reddish-Brown Mahogany Hotel Wall Paneling & Trim (LobbyNew.webp)
+function createHotelWallTexture() {
+    return createTextTexture(512, 512, '#3d1911', (ctx, w, h) => {
+        // Deep reddish-brown wood background
+        ctx.fillStyle = '#3d1911';
+        ctx.fillRect(0, 0, w, h);
+
+        // Subtle wood grain & diamond damask upper wall
+        ctx.fillStyle = '#4a1f15';
+        ctx.fillRect(0, 0, w, h * 0.62);
+        ctx.strokeStyle = 'rgba(180, 105, 55, 0.14)';
+        ctx.lineWidth = 2;
+        for (let y = 0; y < h * 0.62; y += 48) {
+            for (let x = 0; x < w; x += 48) {
+                ctx.strokeRect(x + 8, y + 8, 32, 32);
+            }
+        }
+
+        // Horizontal wooden dado rail trim
+        ctx.fillStyle = '#240e09';
+        ctx.fillRect(0, h * 0.61, w, 16);
+        ctx.fillStyle = '#7c4324';
+        ctx.fillRect(0, h * 0.615, w, 5);
+
+        // Lower recessed wooden wainscoting panels
+        ctx.fillStyle = '#2e120b';
+        ctx.fillRect(0, h * 0.64, w, h * 0.36);
+        for (let px = 18; px < w - 18; px += 122) {
+            ctx.strokeStyle = '#1b0905';
+            ctx.lineWidth = 6;
+            ctx.strokeRect(px, h * 0.68, 96, h * 0.25);
+            ctx.strokeStyle = '#633219';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(px + 6, h * 0.695, 84, h * 0.22);
+        }
+    });
+}
+
+// Curved Timber Plank Ceiling Texture for Hotel Vault
+function createHotelCeilingTexture() {
+    return createTextTexture(512, 512, '#2b130b', (ctx, w, h) => {
+        ctx.fillStyle = '#2b130b';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#180904';
+        ctx.lineWidth = 4;
+        for (let x = 0; x <= w; x += 32) {
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, h);
+            ctx.stroke();
+        }
+        for (let y = 0; y <= h; y += 128) {
+            ctx.fillStyle = '#1c0b06';
+            ctx.fillRect(0, y, w, 14);
+        }
+    });
+}
+
+// Grey-White Square Ceramic Supermarket Floor Tiles (Reference Image 2)
+function createSupermarketTileTexture() {
+    return createTextTexture(512, 512, '#9ca3af', (ctx, w, h) => {
+        ctx.fillStyle = '#9aa1ab';
+        ctx.fillRect(0, 0, w, h);
+        const step = 64;
+        for (let y = 0; y < h; y += step) {
+            for (let x = 0; x < w; x += step) {
+                const shade = 148 + Math.floor((Math.random() - 0.5) * 18);
+                ctx.fillStyle = `rgb(${shade}, ${shade + 3}, ${shade + 7})`;
+                ctx.fillRect(x + 2, y + 2, step - 4, step - 4);
+            }
+        }
+        // Grout lines & scuff marks
+        ctx.strokeStyle = '#4b5563';
+        ctx.lineWidth = 3;
+        for (let i = 0; i <= w; i += step) {
+            ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, h); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(w, i); ctx.stroke();
+        }
+        // Subtle glossy floor reflection streak
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.fillRect(w * 0.25, 0, w * 0.5, h);
+    });
+}
+
+// High Industrial Supermarket Ceiling Grid Texture
+function createSupermarketCeilingTexture() {
+    return createTextTexture(512, 512, '#374151', (ctx, w, h) => {
+        ctx.fillStyle = '#333b48';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#1f2937';
+        ctx.lineWidth = 6;
+        for (let i = 0; i <= w; i += 64) {
+            ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, h); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(w, i); ctx.stroke();
+        }
+    });
+}
+
+// Coffered Dark Wood DOORS Ceiling Texture
+function createCeilingGridTexture() {
+    return createTextTexture(512, 512, '#1f130c', (ctx, w, h) => {
+        ctx.strokeStyle = '#3b2416';
+        ctx.lineWidth = 14;
+        const step = 128;
+        for (let x = 0; x <= w; x += step) {
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, h);
+            ctx.stroke();
+        }
+        for (let y = 0; y <= h; y += step) {
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(w, y);
+            ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(5, 3, 2, 0.35)';
+        ctx.fillRect(0, 0, w, h);
+    });
+}
+
+// Yellow "KO WAI AU?" Māori Identity Poster Board (seen on the teal pillar in IMG_0204 & IMG_0205)
+function createKoWaiAuTexture() {
+    return createTextTexture(256, 512, '#e5e7eb', (ctx, w, h) => {
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(8, 8, w - 16, 46);
+        ctx.fillStyle = '#111827';
+        ctx.font = 'bold 28px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('KO WAI AU?', w / 2, 40);
+
+        const cellColors = ['#38bdf8', '#f87171', '#4ade80', '#fbbf24', '#c084fc', '#94a3b8'];
+        for (let r = 0; r < 7; r++) {
+            for (let c = 0; c < 4; c++) {
+                ctx.fillStyle = cellColors[(r + c) % cellColors.length];
+                ctx.fillRect(14 + c * 58, 66 + r * 60, 50, 50);
+                ctx.fillStyle = 'rgba(0,0,0,0.25)';
+                ctx.fillRect(18 + c * 58, 72 + r * 60, 42, 14);
+            }
+        }
+        ctx.fillStyle = 'rgba(5, 7, 12, 0.35)';
+        ctx.fillRect(0, 0, w, h);
+    });
+}
+
+// Deep blue-teal classroom carpet with light cyan square accent tiles
+function createClassroomCarpetTexture() {
+    return createTextTexture(512, 512, '#0c3b54', (ctx, w, h) => {
+        for (let i = 0; i < 6500; i++) {
+            ctx.fillStyle = Math.random() > 0.5 ? 'rgba(6, 26, 38, 0.45)' : 'rgba(22, 88, 120, 0.35)';
+            ctx.fillRect(Math.random() * w, Math.random() * h, 3, 3);
+        }
+        ctx.fillStyle = 'rgba(42, 128, 156, 0.45)';
+        ctx.fillRect(64, 64, 110, 110);
+        ctx.fillRect(320, 310, 110, 110);
+        ctx.fillStyle = 'rgba(3, 7, 12, 0.35)';
+        ctx.fillRect(0, 0, w, h);
+    });
+}
+
+// Weathered painted classroom wall texture
+function createGrimeTexture(baseHex, grimeHex) {
+    return createTextTexture(512, 512, baseHex, (ctx, w, h) => {
+        for (let i = 0; i < 3500; i++) {
+            ctx.fillStyle = grimeHex;
+            ctx.globalAlpha = Math.random() * 0.14;
+            ctx.fillRect(Math.random() * w, Math.random() * h, 6, 6);
+        }
+        ctx.globalAlpha = 0.25;
+        ctx.fillStyle = '#05070a';
+        ctx.fillRect(0, 0, w, h);
+    });
+}
+
+// Suspended white acoustic ceiling grid texture
+function createCeilingGridTexture() {
+    return createTextTexture(512, 512, '#9ca3af', (ctx, w, h) => {
+        ctx.strokeStyle = '#374151';
+        ctx.lineWidth = 6;
+        const step = 128;
+        for (let x = 0; x <= w; x += step) {
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, h);
+            ctx.stroke();
+        }
+        for (let y = 0; y <= h; y += step) {
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(w, y);
+            ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(10, 14, 20, 0.4)';
+        ctx.fillRect(0, 0, w, h);
+    });
+}
+
+/**
+ * ============================================================================
+ * MAIN GAME ENGINE: ESCAPE ROOM 17
+ * ============================================================================
+ */
+class EscapeRoomGame {
+    constructor() {
+        this.audio = new HorrorAudio();
+        this.scene = null;
+        this.camera = null;
+        this.renderer = null;
+
+        // Game progression & player state
+        this.state = 'START'; // START, PLAYING, MODAL, HIDING, GAMEOVER, WIN
+        this.sanity = 100;
+        this.knobs = 0;
+        this.inventory = [];
+        this.currentRoom = 1; // 1, 2, 3, 4, 5 (Outside)
+        this.childTalkCount = 0;
+        this.guidingLight = null;
+        this.guidingHintTimer = 25;
+        this.lastKiller = 'SANITY';
+        this.doorOpen = { 1: false, 2: false, 3: false };
+        this.locustSpawned = false;
+        this.escapeTimer = 60.0;
+        this.alarmInterval = null;
+
+        // Player movement & camera look
+        this.playerPos = new THREE.Vector3(0, 0.45, 3.2); // Wakes up on floor
+        this.wakeUpProgress = 0;
+        this.stamina = 100;
+        this.isExhausted = false;
+        this.yaw = 0;
+        this.pitch = 0;
+        this.roll = 0;
+        this.keys = {};
+        this.stepTimer = 0;
+        this.flashlightOn = true;
+
+        // World collections
+        this.colliders = [];
+        this.interactables = [];
+        this.lights = [];
+        this.doors = {};
+        this.safes = {};
+        this.wardrobes = [];
+        this.velocity = new THREE.Vector3();
+        this.flickerBoost = 0;
+        this.screenShake = 0;
+
+        // Roaming monsters & hazards
+        this.roamCooldown = 14;
+        this.activeHazard = null;
+        this.wardrobeExitPos = null;
+        this.activeWardrobe = null;
+        this.locustMesh = null;
+        this.locustPos = new THREE.Vector3(0, 0, -35);
+
+        // Modal & raycasting state
+        this.raycaster = new THREE.Raycaster();
+        this.raycaster.far = 4.2;
+        this.activeModalTarget = null;
+        this.currentPinInput = '';
+        this.dialogueTimeout = null;
+
+        this.clock = new THREE.Clock();
+        this.animate = this.animate.bind(this);
+
+        this.initThree();
+        this.buildWorld();
+        this.bindEvents();
+        this.updateHUD();
+    }
+
+    initThree() {
+        const container = document.getElementById('canvas-container');
+        this.scene = new THREE.Scene();
+        this.scene.background = new THREE.Color(0x070403);
+        this.scene.fog = new THREE.FogExp2(0x090504, 0.065);
+
+        this.camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 120);
+        this.camera.rotation.order = 'YXZ';
+        this.camera.position.copy(this.playerPos);
+
+        // Warm DOORS-style Flashlight / Lighter glow mounted to camera
+        this.flashlight = new THREE.SpotLight(0xffedd5, 9.2, 23, Math.PI / 4.4, 0.45, 1.3);
+        this.flashlight.position.set(0.18, -0.12, 0);
+        this.flashlight.target.position.set(0, -0.12, -8);
+        this.flashlight.castShadow = true;
+        this.flashlight.shadow.mapSize.width = 1024;
+        this.flashlight.shadow.mapSize.height = 1024;
+        this.flashlight.shadow.bias = -0.0005;
+        this.camera.add(this.flashlight);
+        this.camera.add(this.flashlight.target);
+        this.scene.add(this.camera);
+
+        // Warm candlelit ambient bounce
+        const hemi = new THREE.HemisphereLight(0x452715, 0x0a0604, 0.42);
+        this.scene.add(hemi);
+
+        this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        this.renderer.shadowMap.enabled = true;
+        this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = 1.08;
+        this.renderer.physicallyCorrectLights = true;
+        container.appendChild(this.renderer.domElement);
+
+        // Drifting dust particles in flashlight beam
+        const dustGeo = new THREE.BufferGeometry();
+        const dustCount = 850;
+        const positions = new Float32Array(dustCount * 3);
+        for (let i = 0; i < dustCount; i++) {
+            positions[i * 3] = (Math.random() - 0.5) * 10;
+            positions[i * 3 + 1] = Math.random() * 3.1;
+            positions[i * 3 + 2] = 4 - Math.random() * 75;
+        }
+        dustGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        const dustMat = new THREE.PointsMaterial({ color: 0xcbd5e1, size: 0.022, transparent: true, opacity: 0.32 });
+        this.dustParticles = new THREE.Points(dustGeo, dustMat);
+        this.scene.add(this.dustParticles);
+    }
+
+    resetGame() {
+        this.sanity = 100;
+        this.knobs = 0;
+        this.stamina = 100;
+        this.isExhausted = false;
+        this.inventory = [];
+        this.currentRoom = 1;
+        this.childTalkCount = 0;
+        this.guidingHintTimer = 22;
+        this.lastKiller = 'SANITY';
+        this.roomSolved = { 1: false, 2: false, 3: false, 4: false };
+        this.computerUnlocked = { 1: false, 2: false, 3: false, 4: false };
+        this.doorOpen = { 1: false, 2: false, 3: false };
+        this.locustSpawned = false;
+        this.escapeTimer = 60.0;
+        this.roamCooldown = 14;
+        this.flickerBoost = 0;
+        this.screenShake = 0;
+
+        if (this.alarmInterval) {
+            clearInterval(this.alarmInterval);
+            this.alarmInterval = null;
+        }
+        if (this.activeHazard && this.activeHazard.mesh) {
+            this.scene.remove(this.activeHazard.mesh);
+            this.activeHazard = null;
+        }
+        if (this.locustMesh) {
+            this.scene.remove(this.locustMesh);
+            this.locustMesh = null;
+        }
+
+        // Rebuild world cleanly
+        while (this.scene.children.length > 0) {
+            this.scene.remove(this.scene.children[0]);
+        }
+        this.colliders = [];
+        this.interactables = [];
+        this.lights = [];
+        this.doors = {};
+        this.safes = {};
+        this.wardrobes = [];
+        this.velocity.set(0, 0, 0);
+        this.activeWardrobe = null;
+
+        this.scene.add(this.camera);
+        const hemi = new THREE.HemisphereLight(0x1e293b, 0x05070a, 0.36);
+        this.scene.add(hemi);
+        if (this.dustParticles) this.scene.add(this.dustParticles);
+
+        // Roblox DOORS Guiding Light cyan point light that highlights objectives
+        this.guidingLight = new THREE.PointLight(0x22d3ee, 0, 8, 1.5);
+        this.scene.add(this.guidingLight);
+
+        this.playerPos.set(0, 0.45, 3.2);
+        this.wakeUpProgress = 0;
+        this.yaw = 0;
+        this.pitch = 0;
+        this.roll = 0;
+        this.camera.position.copy(this.playerPos);
+
+        document.getElementById('timer-box').classList.add('hidden');
+        document.getElementById('warning-banner').classList.add('hidden');
+        document.getElementById('wardrobe-overlay').classList.add('hidden');
+
+        this.buildWorld();
+        this.updateHUD();
+        this.showDialogue('Room 17', 'You wake up on the cold classroom carpet. Read the whiteboard and check the desks.');
+    }
+
+    addBoxCollider(x, z, width, depth, active = true) {
+        const col = {
+            minX: x - width / 2 - 0.32,
+            maxX: x + width / 2 + 0.32,
+            minZ: z - depth / 2 - 0.32,
+            maxZ: z + depth / 2 + 0.32,
+            active
+        };
+        this.colliders.push(col);
+        return col;
+    }
+
+    buildWorld() {
+        // High-resolution PBR Texture Sets
+        const hotelFloorMaps = createHotelFloorMaps();
+        [hotelFloorMaps.map, hotelFloorMaps.bumpMap].forEach((t) => t.repeat.set(1, 2.5));
+
+        const hotelWallMaps = createHotelWallMaps();
+        [hotelWallMaps.map, hotelWallMaps.bumpMap, hotelWallMaps.roughnessMap].forEach((t) => t.repeat.set(2, 1));
+
+        const timberMaps = createWoodGrainMaps([44, 17, 10], [18, 6, 3], [78, 34, 18]);
+        [timberMaps.map, timberMaps.bumpMap, timberMaps.roughnessMap].forEach((t) => t.repeat.set(2, 2));
+
+        const marketFloorMaps = createSupermarketFloorMaps();
+        [marketFloorMaps.map, marketFloorMaps.bumpMap, marketFloorMaps.roughnessMap].forEach((t) => t.repeat.set(3, 3.5));
+
+        const metalMaps = createWoodGrainMaps([48, 54, 62], [26, 30, 36], [85, 92, 102]);
+        const productLabels = createProductLabelTextures();
+
+        const mats = {
+            hotelCarpet: new THREE.MeshStandardMaterial({
+                map: hotelFloorMaps.map,
+                bumpMap: hotelFloorMaps.bumpMap,
+                bumpScale: 0.022,
+                roughness: 0.88,
+                metalness: 0.03
+            }),
+            hotelWall: new THREE.MeshStandardMaterial({
+                map: hotelWallMaps.map,
+                bumpMap: hotelWallMaps.bumpMap,
+                bumpScale: 0.018,
+                roughnessMap: hotelWallMaps.roughnessMap,
+                roughness: 0.62,
+                metalness: 0.08
+            }),
+            hotelTimber: new THREE.MeshStandardMaterial({
+                map: timberMaps.map,
+                bumpMap: timberMaps.bumpMap,
+                bumpScale: 0.02,
+                roughnessMap: timberMaps.roughnessMap,
+                roughness: 0.48,
+                metalness: 0.12
+            }),
+            hotelCeiling: new THREE.MeshStandardMaterial({
+                map: timberMaps.map,
+                bumpMap: timberMaps.bumpMap,
+                bumpScale: 0.024,
+                roughness: 0.64,
+                side: THREE.DoubleSide
+            }),
+            brass: new THREE.MeshStandardMaterial({
+                color: 0xd49b4b,
+                bumpMap: metalMaps.bumpMap,
+                bumpScale: 0.008,
+                roughness: 0.28,
+                metalness: 0.88
+            }),
+            deskTop: new THREE.MeshStandardMaterial({
+                map: timberMaps.map,
+                bumpMap: timberMaps.bumpMap,
+                bumpScale: 0.012,
+                roughness: 0.42
+            }),
+            metal: new THREE.MeshStandardMaterial({
+                color: 0xb47b38,
+                roughness: 0.34,
+                metalness: 0.82
+            }),
+            blueCupboard: new THREE.MeshStandardMaterial({
+                map: timberMaps.map,
+                bumpMap: timberMaps.bumpMap,
+                bumpScale: 0.02,
+                roughness: 0.46,
+                metalness: 0.14
+            }),
+            cabinetWhite: new THREE.MeshStandardMaterial({
+                map: timberMaps.map,
+                bumpMap: timberMaps.bumpMap,
+                bumpScale: 0.014,
+                roughness: 0.5
+            }),
+            plantLeaves: new THREE.MeshStandardMaterial({ color: 0x16331d, roughness: 0.78 }),
+            plantPot: new THREE.MeshStandardMaterial({ color: 0x4e2316, bumpMap: timberMaps.bumpMap, bumpScale: 0.015, roughness: 0.68 }),
+            chairPlastic: new THREE.MeshStandardMaterial({ color: 0x3f180e, roughness: 0.55 }),
+            brownChair: new THREE.MeshStandardMaterial({ color: 0x2e120a, roughness: 0.55 }),
+            // Supermarket PBR materials
+            marketFloor: new THREE.MeshStandardMaterial({
+                map: marketFloorMaps.map,
+                bumpMap: marketFloorMaps.bumpMap,
+                bumpScale: 0.012,
+                roughnessMap: marketFloorMaps.roughnessMap,
+                roughness: 0.42,
+                metalness: 0.14
+            }),
+            marketWall: new THREE.MeshStandardMaterial({
+                color: 0x3b4252,
+                bumpMap: metalMaps.bumpMap,
+                bumpScale: 0.012,
+                roughness: 0.78
+            }),
+            marketCeiling: new THREE.MeshStandardMaterial({
+                color: 0x232833,
+                bumpMap: metalMaps.bumpMap,
+                bumpScale: 0.01,
+                roughness: 0.82
+            }),
+            shelfMetal: new THREE.MeshStandardMaterial({
+                color: 0x1e232b,
+                bumpMap: metalMaps.bumpMap,
+                bumpScale: 0.01,
+                roughness: 0.38,
+                metalness: 0.84
+            }),
+            shelfBack: new THREE.MeshStandardMaterial({
+                color: 0x94a3b8,
+                bumpMap: metalMaps.bumpMap,
+                bumpScale: 0.008,
+                roughness: 0.65,
+                metalness: 0.35
+            }),
+            productLabels
+        };
+
+        // Build Rooms 1–3 as Luxury Abandoned Hotel Corridors, and Room 4 as Realistic Supermarket Aisle
+        for (let roomIdx = 1; roomIdx <= 4; roomIdx++) {
+            const centerZ = -(roomIdx - 1) * 10;
+            if (roomIdx <= 3) {
+                this.buildHotelCorridor(roomIdx, centerZ, mats);
+            } else {
+                this.buildSupermarketAisle(roomIdx, centerZ, mats);
+            }
+        }
+
+        // Build Night Street & "Island Bay 1" Bus outside Door 0020's window
+        this.buildOutsideStreet(mats);
+    }
+
+    buildHotelCorridor(roomIdx, centerZ, mats) {
+        const roomW = 9.4;
+        const roomD = 10.0;
+        const roomH = 3.8;
+
+        // Crimson & Gold Patterned Carpet Runner with Aged Oak Plank Borders
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(roomW, roomD), mats.hotelCarpet);
+        floor.rotation.x = -Math.PI / 2;
+        floor.position.set(0, 0, centerZ);
+        floor.receiveShadow = true;
+        this.scene.add(floor);
+
+        // Curved Barrel-Vaulted Timber Ceiling with Transverse Coffer Ribs (LobbyNew.webp)
+        const archVault = new THREE.Mesh(
+            new THREE.CylinderGeometry(3.85, 3.85, roomD, 32, 1, true, 0, Math.PI),
+            mats.hotelCeiling
+        );
+        archVault.rotation.z = Math.PI / 2;
+        archVault.rotation.y = Math.PI / 2;
+        archVault.scale.set(1, 0.34, 1);
+        archVault.position.set(0, 2.95, centerZ);
+        this.scene.add(archVault);
+
+        // Side ceiling soffits above outer aisles
+        [-4.1, 4.1].forEach((sx) => {
+            const soffit = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.25, roomD), mats.hotelTimber);
+            soffit.position.set(sx, 3.05, centerZ);
+            this.scene.add(soffit);
+        });
+
+        // Sculpted Wooden Archways & Fluted Support Pillars (LobbyNew.webp)
+        const archShape = new THREE.Shape();
+        archShape.moveTo(-3.75, 2.45);
+        archShape.lineTo(-3.75, 3.45);
+        archShape.lineTo(3.75, 3.45);
+        archShape.lineTo(3.75, 2.45);
+        archShape.lineTo(3.25, 2.45);
+        archShape.absarc(0, 2.45, 3.25, 0, Math.PI, false);
+        archShape.lineTo(-3.75, 2.45);
+        const archGeo = new THREE.ExtrudeGeometry(archShape, { depth: 0.34, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 3 });
+
+        [-3.2, 3.2].forEach((az) => {
+            const beamZ = centerZ + az;
+
+            // Curved beveled wooden arch spandrel spanning the corridor
+            const archMesh = new THREE.Mesh(archGeo, mats.hotelTimber);
+            archMesh.scale.set(1, 0.36, 1);
+            archMesh.position.set(0, 2.08, beamZ - 0.17);
+            archMesh.castShadow = true;
+            this.scene.add(archMesh);
+
+            // Detailed wooden support pillars with stepped plinth base, fluted shaft & carved capital
+            [-3.52, 3.52].forEach((px) => {
+                const pillarGroup = new THREE.Group();
+                pillarGroup.position.set(px, 0, beamZ);
+
+                const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.34, 0.56), mats.hotelTimber);
+                plinth.position.y = 0.17;
+                plinth.castShadow = true;
+                pillarGroup.add(plinth);
+
+                const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.4, 2.55, 0.4), mats.hotelTimber);
+                shaft.position.y = 1.6;
+                shaft.castShadow = true;
+                shaft.receiveShadow = true;
+                pillarGroup.add(shaft);
+
+                const neckRing = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.1, 0.48), mats.brass);
+                neckRing.position.y = 2.86;
+                pillarGroup.add(neckRing);
+
+                const capital = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.22, 0.6), mats.hotelTimber);
+                capital.position.y = 3.0;
+                pillarGroup.add(capital);
+
+                this.scene.add(pillarGroup);
+                this.addBoxCollider(px, beamZ, 0.46, 0.46);
+            });
+        });
+
+        // Ornate Wrought-Iron & Warm Frosted-Glass Chandeliers (LobbyNew.webp)
+        [-2.0, 2.0].forEach((cz, idx) => {
+            const chandGroup = new THREE.Group();
+            chandGroup.position.set(0, 3.35, centerZ + cz);
+
+            const canopy = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.08, 0.12, 12), mats.hotelTimber);
+            chandGroup.add(canopy);
+
+            const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.62, 8), mats.brass);
+            rod.position.y = -0.32;
+            chandGroup.add(rod);
+
+            const outerRing = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.042, 10, 24), mats.hotelTimber);
+            outerRing.rotation.x = Math.PI / 2;
+            outerRing.position.y = -0.64;
+            chandGroup.add(outerRing);
+
+            // 8 Frosted Bell Shades with Glowing Warm Filaments
+            for (let b = 0; b < 8; b++) {
+                const ang = (b / 8) * Math.PI * 2;
+                const bx = Math.cos(ang) * 0.58;
+                const bz = Math.sin(ang) * 0.58;
+
+                const arm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.03), mats.brass);
+                arm.position.set(Math.cos(ang) * 0.52, -0.62, Math.sin(ang) * 0.52);
+                arm.rotation.y = -ang;
+                chandGroup.add(arm);
+
+                const shade = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.095, 0.055, 0.15, 12),
+                    new THREE.MeshBasicMaterial({ color: 0xfffbeb })
+                );
+                shade.position.set(bx, -0.52, bz);
+                chandGroup.add(shade);
+            }
+            this.scene.add(chandGroup);
+
+            const ptLight = new THREE.PointLight(0xffb463, 2.8, 14, 1.45);
+            ptLight.position.set(0, 2.68, centerZ + cz);
+            ptLight.castShadow = idx === 0;
+            ptLight.shadow.mapSize.width = 512;
+            ptLight.shadow.mapSize.height = 512;
+            this.scene.add(ptLight);
+
+            this.lights.push({
+                light: ptLight,
+                mesh: outerRing,
+                baseIntensity: 2.8,
+                phase: roomIdx * 3.1 + idx * 1.7
+            });
+        });
+
+        // Deep Reddish-Brown Mahogany Wainscoting Walls + Crown Molding + Baseboard
+        const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.28, roomH + 0.6, roomD), mats.hotelWall);
+        leftWall.position.set(-roomW / 2, (roomH + 0.6) / 2, centerZ);
+        leftWall.receiveShadow = true;
+        this.scene.add(leftWall);
+        this.addBoxCollider(-roomW / 2, centerZ, 0.42, roomD);
+
+        const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.28, roomH + 0.6, roomD), mats.hotelWall);
+        rightWall.position.set(roomW / 2, (roomH + 0.6) / 2, centerZ);
+        rightWall.receiveShadow = true;
+        this.scene.add(rightWall);
+        this.addBoxCollider(roomW / 2, centerZ, 0.42, roomD);
+
+        // 3D Baseboard & Crown Trim + Realistic Recessed Hotel Suite Doors & Wall Sconces
+        [-1, 1].forEach((side) => {
+            const wallX = side * (roomW / 2 - 0.16);
+            const baseboard = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, roomD), mats.hotelTimber);
+            baseboard.position.set(wallX, 0.11, centerZ);
+            this.scene.add(baseboard);
+
+            [-2.4, 2.4].forEach((wz) => {
+                // Detailed Wall Sconce (Brass Backplate + Curved Arm + Warm Bowl Shade)
+                const sconceBack = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.03, 12), mats.brass);
+                sconceBack.rotation.z = Math.PI / 2;
+                sconceBack.position.set(wallX - side * 0.02, 2.02, centerZ + wz);
+                this.scene.add(sconceBack);
+
+                const sconceBowl = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.16, 0.07, 0.16, 14),
+                    new THREE.MeshBasicMaterial({ color: 0xffe8bd })
+                );
+                sconceBowl.position.set(wallX - side * 0.12, 2.08, centerZ + wz);
+                this.scene.add(sconceBowl);
+
+                // Recessed Paneled Hotel Guest Room Door with Doorframe & Transom
+                const dz = centerZ + wz + 1.15;
+                const casing = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.42, 1.32), mats.hotelTimber);
+                casing.position.set(wallX, 1.21, dz);
+                this.scene.add(casing);
+
+                const doorSlab = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.3, 1.14), mats.deskTop);
+                doorSlab.position.set(wallX, 1.15, dz);
+                this.scene.add(doorSlab);
+
+                const handle = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 10), mats.brass);
+                handle.position.set(wallX - side * 0.08, 1.05, dz - 0.42);
+                this.scene.add(handle);
+            });
+        });
+
+        // Potted Topiary Plants & Brass Luggage Carts (LobbyNew.webp)
+        this.buildHotelProps(roomIdx, centerZ, mats);
+
+        // Front Entry Wall (Room 1 only)
+        if (roomIdx === 1) {
+            const entryWall = new THREE.Mesh(new THREE.BoxGeometry(roomW, roomH + 0.6, 0.28), mats.hotelWall);
+            entryWall.position.set(0, (roomH + 0.6) / 2, centerZ + roomD / 2);
+            this.scene.add(entryWall);
+            this.addBoxCollider(0, centerZ + roomD / 2, roomW, 0.42);
+        }
+
+        // Divider Wall & Locked Hotel Door at North End (Doors 0017, 0018, 0019)
+        const northZ = centerZ - roomD / 2;
+        const leftDivider = new THREE.Mesh(new THREE.BoxGeometry((roomW - 1.8) / 2, roomH + 0.6, 0.32), mats.hotelWall);
+        leftDivider.position.set(-(roomW + 1.8) / 4, (roomH + 0.6) / 2, northZ);
+        this.scene.add(leftDivider);
+        this.addBoxCollider(-(roomW + 1.8) / 4, northZ, (roomW - 1.8) / 2, 0.42);
+
+        const rightDivider = new THREE.Mesh(new THREE.BoxGeometry((roomW - 1.8) / 2, roomH + 0.6, 0.32), mats.hotelWall);
+        rightDivider.position.set((roomW + 1.8) / 4, (roomH + 0.6) / 2, northZ);
+        this.scene.add(rightDivider);
+        this.addBoxCollider((roomW + 1.8) / 4, northZ, (roomW - 1.8) / 2, 0.42);
+
+        const transom = new THREE.Mesh(new THREE.BoxGeometry(1.86, roomH - 1.9, 0.32), mats.hotelWall);
+        transom.position.set(0, 2.52 + (roomH - 1.9) / 2, northZ);
+        this.scene.add(transom);
+
+        const doorNumStr = `00${16 + roomIdx}`;
+        const plaqueTex = createTextTexture(256, 128, '#2b1409', (ctx, w, h) => {
+            ctx.strokeStyle = '#d49b4b';
+            ctx.lineWidth = 8;
+            ctx.strokeRect(8, 8, w - 16, h - 16);
+            ctx.fillStyle = '#fef3c7';
+            ctx.font = 'bold 54px serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(doorNumStr, w / 2, 82);
+        });
+        const plaqueMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(0.46, 0.22, 0.03),
+            new THREE.MeshStandardMaterial({ map: plaqueTex, roughness: 0.35, metalness: 0.5 })
+        );
+        plaqueMesh.position.set(0, 0.62, 0.07);
+
+        // Carved Mahogany Hotel Door with Beveled Frame, Recessed Panels, Hinges & Turning Lever Handle
+        const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.86, 2.52, 0.42), mats.hotelTimber);
+        doorFrame.position.set(0, 1.26, northZ);
+        this.scene.add(doorFrame);
+
+        const doorPivot = new THREE.Group();
+        doorPivot.position.set(-0.75, 0, northZ);
+
+        const doorGroup = new THREE.Group();
+        doorGroup.position.set(0.75, 1.125, 0);
+
+        const doorMesh = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.25, 0.11), mats.deskTop);
+        doorMesh.castShadow = true;
+        doorMesh.receiveShadow = true;
+        doorGroup.add(doorMesh);
+
+        // Upper & lower recessed molded door panels
+        [0.48, -0.45].forEach((py, idx) => {
+            const pH = idx === 0 ? 0.78 : 0.68;
+            const panelTrim = new THREE.Mesh(new THREE.BoxGeometry(1.12, pH, 0.13), mats.hotelTimber);
+            panelTrim.position.set(0, py, 0);
+            doorGroup.add(panelTrim);
+        });
+
+        const kickplate = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.22, 0.125), mats.brass);
+        kickplate.position.set(0, -0.98, 0);
+        doorGroup.add(kickplate);
+
+        // Hinges on left edge
+        [-0.75, 0.75].forEach((hy) => {
+            const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.14, 8), mats.brass);
+            hinge.position.set(-0.74, hy, 0.06);
+            doorGroup.add(hinge);
+        });
+
+        // Turning brass lever handle assembly
+        const escutcheon = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.24, 0.02), mats.brass);
+        escutcheon.position.set(0.58, -0.05, 0.065);
+        doorGroup.add(escutcheon);
+
+        const handlePivot = new THREE.Group();
+        handlePivot.position.set(0.58, -0.05, 0.085);
+        const lever = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.028, 0.03), mats.brass);
+        lever.position.set(-0.06, 0, 0);
+        handlePivot.add(lever);
+        doorGroup.add(handlePivot);
+
+        doorGroup.add(plaqueMesh);
+        doorPivot.add(doorGroup);
+        this.scene.add(doorPivot);
+
+        const doorCollider = this.addBoxCollider(0, northZ, 1.5, 0.35, true);
+        this.doors[roomIdx] = { pivot: doorPivot, handlePivot, handleAngle: 0, targetAngle: 0, collider: doorCollider };
+
+        const requiredKey = `Room ${roomIdx} Door Key`;
+        this.registerInteractable(doorGroup, 'Unlock', `Door ${doorNumStr} (${requiredKey})`, () => {
+            if (this.doorOpen[roomIdx]) return;
+            if (this.inventory.includes(requiredKey)) {
+                this.doorOpen[roomIdx] = true;
+                this.doors[roomIdx].handleAngle = 0.55;
+                this.doors[roomIdx].targetAngle = -Math.PI / 2.1;
+                this.doors[roomIdx].collider.active = false;
+                this.knobs += 15;
+                this.updateHUD();
+                this.audio.playDoorCreak();
+                this.showDialogue(`Door ${doorNumStr} Unlocked`, `Used ${requiredKey} (+15 Knobs). Proceed carefully.`);
+            } else {
+                this.doors[roomIdx].handleAngle = 0.35;
+                setTimeout(() => { if (this.doors[roomIdx]) this.doors[roomIdx].handleAngle = 0; }, 260);
+                this.audio.playBeep(180, 0.15, 'sawtooth');
+                this.showDialogue('Locked Door', `Requires ${requiredKey} from the safe.`);
+            }
+        });
+
+        // Hotel Notice Board, Hiding Wardrobe, Reception Tables & Puzzles
+        this.buildWhiteboardAndCabinets(roomIdx, centerZ, mats);
+        this.buildHidingCupboard(centerZ + 2.6, mats);
+        this.buildClassroomFurniture(roomIdx, centerZ, mats);
+        this.buildRoomPuzzles(roomIdx, centerZ, mats);
+    }
+
+    buildHotelProps(roomIdx, centerZ, mats) {
+        // Realistic Multi-Tiered Botanical Topiary Urns with Grounded Contact Shadows
+        const soilMat = new THREE.MeshStandardMaterial({ color: 0x1a110b, roughness: 0.95 });
+        const shadowDecalMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.48, depthWrite: false });
+
+        [
+            { x: -4.1, z: centerZ + 3.8 },
+            { x: 4.1, z: centerZ + 3.8 },
+            { x: 4.1, z: centerZ - 1.5 }
+        ].forEach((p) => {
+            const plantGroup = new THREE.Group();
+            plantGroup.position.set(p.x, 0, p.z);
+
+            const contactShadow = new THREE.Mesh(new THREE.CircleGeometry(0.45, 20), shadowDecalMat);
+            contactShadow.rotation.x = -Math.PI / 2;
+            contactShadow.position.y = 0.004;
+            plantGroup.add(contactShadow);
+
+            // Lathe-turned Terracotta Urn with Rolled Rim
+            const urnPts = [
+                new THREE.Vector2(0.01, 0),
+                new THREE.Vector2(0.16, 0),
+                new THREE.Vector2(0.22, 0.22),
+                new THREE.Vector2(0.25, 0.38),
+                new THREE.Vector2(0.28, 0.42),
+                new THREE.Vector2(0.23, 0.44),
+                new THREE.Vector2(0.21, 0.38)
+            ];
+            const urn = new THREE.Mesh(new THREE.LatheGeometry(urnPts, 20), mats.plantPot);
+            urn.castShadow = true;
+            urn.receiveShadow = true;
+            plantGroup.add(urn);
+
+            const soil = new THREE.Mesh(new THREE.CircleGeometry(0.21, 16), soilMat);
+            soil.rotation.x = -Math.PI / 2;
+            soil.position.y = 0.39;
+            plantGroup.add(soil);
+
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.048, 0.55, 10), mats.hotelTimber);
+            trunk.position.y = 0.62;
+            plantGroup.add(trunk);
+
+            // Organic Layered Foliage Clusters
+            [
+                { y: 0.88, r: 0.32, sx: 1.05, sy: 0.85 },
+                { y: 1.12, r: 0.25, sx: 0.95, sy: 0.95 },
+                { y: 1.34, r: 0.17, sx: 0.85, sy: 1.1 }
+            ].forEach((tier, idx) => {
+                const leafCluster = new THREE.Mesh(new THREE.IcosahedronGeometry(tier.r, 2), mats.plantLeaves);
+                leafCluster.scale.set(tier.sx, tier.sy, tier.sx);
+                leafCluster.position.set((idx % 2 === 0 ? 1 : -1) * 0.02, tier.y, 0);
+                leafCluster.rotation.y = idx * 1.1;
+                leafCluster.castShadow = true;
+                plantGroup.add(leafCluster);
+            });
+
+            this.scene.add(plantGroup);
+        });
+
+        // Curved Brass Hotel Luggage Cart with Caster Wheels & Leather Valises
+        const cartX = roomIdx % 2 === 1 ? 3.85 : -3.85;
+        const cartZ = centerZ + 1.8;
+        const cartGroup = new THREE.Group();
+        cartGroup.position.set(cartX, 0, cartZ);
+
+        const cartShadow = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.35), shadowDecalMat);
+        cartShadow.rotation.x = -Math.PI / 2;
+        cartShadow.position.y = 0.004;
+        cartGroup.add(cartShadow);
+
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.09, 1.15), mats.hotelCarpet);
+        deck.position.y = 0.16;
+        deck.castShadow = true;
+        cartGroup.add(deck);
+
+        const brassTrim = new THREE.Mesh(new THREE.BoxGeometry(0.79, 0.11, 1.19), mats.brass);
+        brassTrim.position.y = 0.16;
+        cartGroup.add(brassTrim);
+
+        // 4 Swivel Caster Wheels
+        [-0.3, 0.3].forEach((wx) => {
+            [-0.46, 0.46].forEach((wz) => {
+                const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.035, 14), mats.shelfMetal);
+                wheel.rotation.z = Math.PI / 2;
+                wheel.position.set(wx, 0.055, wz);
+                cartGroup.add(wheel);
+            });
+        });
+
+        // Smooth Curved Tubular Brass Cage Frame
+        [-0.32, 0.32].forEach((bx) => {
+            const curve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(bx, 0.2, -0.5),
+                new THREE.Vector3(bx, 1.45, -0.5),
+                new THREE.Vector3(bx, 1.72, 0),
+                new THREE.Vector3(bx, 1.45, 0.5),
+                new THREE.Vector3(bx, 0.2, 0.5)
+            ]);
+            const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.022, 8, false), mats.brass);
+            tube.castShadow = true;
+            cartGroup.add(tube);
+        });
+
+        const topCrossbar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.66, 10), mats.brass);
+        topCrossbar.rotation.z = Math.PI / 2;
+        topCrossbar.position.y = 1.72;
+        cartGroup.add(topCrossbar);
+
+        // Stacked Vintage Leather Suitcases with Straps
+        const suitcase1 = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.22, 0.58), mats.hotelTimber);
+        suitcase1.position.set(0, 0.32, 0.12);
+        suitcase1.rotation.y = 0.18;
+        suitcase1.castShadow = true;
+        cartGroup.add(suitcase1);
+
+        const suitcase2 = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.44), mats.plantPot);
+        suitcase2.position.set(-0.02, 0.51, 0.1);
+        suitcase2.rotation.y = -0.14;
+        suitcase2.castShadow = true;
+        cartGroup.add(suitcase2);
+
+        this.scene.add(cartGroup);
+        this.addBoxCollider(cartX, cartZ, 0.78, 1.18);
+    }
+
+    buildSupermarketAisle(roomIdx, centerZ, mats) {
+        const roomW = 9.4;
+        const roomD = 10.0;
+        const roomH = 4.2;
+
+        // Grey-White Square Ceramic Tiled Floor (Reference Image 2)
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(roomW, roomD), mats.marketFloor);
+        floor.rotation.x = -Math.PI / 2;
+        floor.position.set(0, 0, centerZ);
+        floor.receiveShadow = true;
+        this.scene.add(floor);
+
+        // High Industrial Supermarket Ceiling
+        const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(roomW, roomD), mats.marketCeiling);
+        ceiling.rotation.x = Math.PI / 2;
+        ceiling.position.set(0, roomH, centerZ);
+        this.scene.add(ceiling);
+
+        // Bright Overhead Fluorescent Strip Lights across the High Supermarket Ceiling (Reference Image 2)
+        [-2.3, 0, 2.3].forEach((lx, idx) => {
+            const stripMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(0.28, 0.08, 7.6),
+                new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+            );
+            stripMesh.position.set(lx, roomH - 0.06, centerZ);
+            this.scene.add(stripMesh);
+
+            if (idx !== 1) {
+                const ptLight = new THREE.PointLight(0xe2e8f0, 2.8, 15, 1.35);
+                ptLight.position.set(lx, roomH - 0.35, centerZ + (idx === 0 ? -1.5 : 1.5));
+                ptLight.castShadow = true;
+                this.scene.add(ptLight);
+
+                this.lights.push({
+                    light: ptLight,
+                    mesh: stripMesh,
+                    baseIntensity: 2.8,
+                    phase: idx * 2.3
+                });
+            }
+        });
+
+        // Left Supermarket Wall + Long Gondola Shelving Unit Packed with Hundreds of Products
+        const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.25, roomH, roomD), mats.marketWall);
+        leftWall.position.set(-roomW / 2, roomH / 2, centerZ);
+        this.scene.add(leftWall);
+        this.addBoxCollider(-roomW / 2, centerZ, 0.4, roomD);
+
+        this.buildSupermarketShelfUnit(-3.15, centerZ, 8.6, 1, mats);
+        this.buildSupermarketShelfUnit(3.15, centerZ - 2.9, 3.2, -1, mats);
+        this.buildSupermarketShelfUnit(3.15, centerZ + 2.9, 3.2, -1, mats);
+
+        // Right Supermarket Wall with Glowing Escape Window in the Center
+        this.buildRoom4EscapeWindow(roomW, roomH, centerZ, mats);
+
+        // North End Wall of Supermarket Aisle (Shatters when The Locust breaks in!)
+        const northZ = centerZ - roomD / 2;
+        this.room4BackWall = new THREE.Mesh(new THREE.BoxGeometry(roomW, roomH, 0.3), mats.marketWall);
+        this.room4BackWall.position.set(0, roomH / 2, northZ);
+        this.scene.add(this.room4BackWall);
+        this.addBoxCollider(0, northZ, roomW, 0.4);
+
+        // Supermarket Security Override Counter, Note & Terminal (PIN 0000)
+        const counter = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.85, 1.8), mats.shelfMetal);
+        counter.position.set(-1.65, 0.425, centerZ - 0.6);
+        counter.castShadow = true;
+        counter.receiveShadow = true;
+        this.scene.add(counter);
+        this.addBoxCollider(-1.65, centerZ - 0.6, 1.2, 1.8);
+
+        this.buildRoomPuzzles(4, centerZ, mats);
+    }
+
+    buildSupermarketShelfUnit(xPos, zCenter, length, facingDir, mats) {
+        const shelfH = 2.82;
+        const shelfDepth = 0.76;
+        const unitGroup = new THREE.Group();
+        unitGroup.position.set(xPos, 0, zCenter);
+
+        // Perforated metal backing board & heavy steel base kickplate
+        const backPanel = new THREE.Mesh(new THREE.BoxGeometry(0.06, shelfH, length), mats.shelfBack);
+        backPanel.position.set(-facingDir * (shelfDepth / 2), shelfH / 2, 0);
+        backPanel.castShadow = true;
+        backPanel.receiveShadow = true;
+        unitGroup.add(backPanel);
+
+        const basePlinth = new THREE.Mesh(new THREE.BoxGeometry(shelfDepth + 0.06, 0.18, length), mats.shelfMetal);
+        basePlinth.position.set(0, 0.09, 0);
+        basePlinth.castShadow = true;
+        basePlinth.receiveShadow = true;
+        unitGroup.add(basePlinth);
+
+        // Vertical slotted steel uprights every 1.2m
+        for (let uz = -length / 2 + 0.1; uz <= length / 2; uz += 1.2) {
+            const upright = new THREE.Mesh(new THREE.BoxGeometry(0.08, shelfH, 0.06), mats.shelfMetal);
+            upright.position.set(-facingDir * (shelfDepth / 2 - 0.04), shelfH / 2, uz);
+            upright.castShadow = true;
+            unitGroup.add(upright);
+        }
+
+        const priceRailMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4 });
+        const lidMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.3, metalness: 0.85 });
+
+        // 5 Tiers of Beveled Metal Shelves with Price-Tag Lips & Realistic Label-Textured Products
+        for (let tier = 0; tier < 5; tier++) {
+            const yShelf = 0.24 + tier * 0.58;
+            const plate = new THREE.Mesh(new THREE.BoxGeometry(shelfDepth, 0.035, length), mats.shelfMetal);
+            plate.position.set(0, yShelf, 0);
+            plate.castShadow = true;
+            plate.receiveShadow = true;
+            unitGroup.add(plate);
+
+            // Front price-tag channel strip
+            const rail = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.045, length), priceRailMat);
+            rail.position.set(facingDir * (shelfDepth / 2), yShelf, 0);
+            unitGroup.add(rail);
+
+            let cursorZ = -length / 2 + 0.16;
+            while (cursorZ < length / 2 - 0.16) {
+                const pw = 0.13 + Math.random() * 0.14;
+                const ph = 0.19 + Math.random() * 0.25;
+                const pd = 0.2 + Math.random() * 0.2;
+                const labelTex = mats.productLabels[Math.floor(Math.random() * mats.productLabels.length)];
+                const isCan = Math.random() > 0.64;
+
+                const prodMat = new THREE.MeshStandardMaterial({
+                    map: labelTex,
+                    roughness: isCan ? 0.32 : 0.65,
+                    metalness: isCan ? 0.42 : 0.04
+                });
+
+                if (isCan) {
+                    const can = new THREE.Mesh(
+                        new THREE.CylinderGeometry(pw * 0.44, pw * 0.44, ph, 12),
+                        [prodMat, lidMat, lidMat]
+                    );
+                    can.position.set(facingDir * (0.08 + (Math.random() - 0.5) * 0.14), yShelf + 0.018 + ph / 2, cursorZ);
+                    can.castShadow = true;
+                    can.receiveShadow = true;
+                    unitGroup.add(can);
+                } else {
+                    const box = new THREE.Mesh(new THREE.BoxGeometry(pd, ph, pw), prodMat);
+                    box.position.set(facingDir * (0.07 + (Math.random() - 0.5) * 0.14), yShelf + 0.018 + ph / 2, cursorZ);
+                    box.rotation.y = (Math.random() - 0.5) * 0.08;
+                    box.castShadow = true;
+                    box.receiveShadow = true;
+                    unitGroup.add(box);
+                }
+
+                cursorZ += pw + 0.025 + Math.random() * 0.035;
+            }
+        }
+
+        this.scene.add(unitGroup);
+        this.addBoxCollider(xPos, zCenter, shelfDepth + 0.1, length);
+    }
+
+    buildWhiteboardAndCabinets(roomIdx, centerZ, mats) {
+        const boardTexts = {
+            1: 'ROOM 17\nFIND THE CODE FOR THE PIN FOR THE SAFE.\nINSIDE THE SAFE IS A KEY UNLOCKING\nTHE NEXT ROOM. GOOD LUCK.',
+            2: 'ROOM 2 — MATHEMATICS\nSOLVE THE DESK RIDDLES FOR THE 4-DIGIT PIN.\nAUTHORIZE THE TERMINAL FIRST.',
+            3: 'ROOM 3 — QUIET ZONE\nDO NOT DISTURB HIM.\nFIND THE 4-DIGIT CODE TO UNLOCK ROOM 4.',
+            4: 'ROOM 4 — OVERRIDE\nENTER 0000 ON THE TERMINAL.\nRUN FOR THE WINDOW.'
+        };
+
+        const wbTex = createTextTexture(1024, 384, '#e2e8f0', (ctx, w, h) => {
+            ctx.strokeStyle = '#64748b';
+            ctx.lineWidth = 10;
+            ctx.strokeRect(5, 5, w - 10, h - 10);
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 34px "Share Tech Mono", monospace';
+            ctx.textAlign = 'center';
+            const lines = boardTexts[roomIdx].split('\n');
+            lines.forEach((line, idx) => {
+                ctx.fillText(line, w / 2, 95 + idx * 58);
+            });
+        });
+
+        const wbMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(0.08, 1.15, 3.2),
+            new THREE.MeshStandardMaterial({ map: wbTex, roughness: 0.35 })
+        );
+        wbMesh.position.set(-4.52, 1.72, centerZ - 1.6);
+        this.scene.add(wbMesh);
+
+        // White low storage cabinets underneath whiteboard (matching IMG_0203)
+        const baseCab = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.95, 3.2), mats.cabinetWhite);
+        baseCab.position.set(-4.35, 0.475, centerZ - 1.6);
+        baseCab.castShadow = true;
+        this.scene.add(baseCab);
+        this.addBoxCollider(-4.35, centerZ - 1.6, 0.55, 3.2);
+    }
+
+    buildHidingCupboard(zPos, mats) {
+        // Multi-Part Animated Slatted Mahogany Wardrobe with Hinged Double Doors & Interior Cavity
+        const wGroup = new THREE.Group();
+        wGroup.position.set(-4.22, 0, zPos);
+
+        const backWall = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.36, 1.44), mats.blueCupboard);
+        backWall.position.set(-0.38, 1.18, 0);
+        wGroup.add(backWall);
+
+        [-0.69, 0.69].forEach((sz) => {
+            const sidePanel = new THREE.Mesh(new THREE.BoxGeometry(0.82, 2.36, 0.08), mats.blueCupboard);
+            sidePanel.position.set(0, 1.18, sz);
+            sidePanel.castShadow = true;
+            wGroup.add(sidePanel);
+        });
+
+        const floorBoard = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.12, 1.44), mats.hotelTimber);
+        floorBoard.position.set(0, 0.06, 0);
+        wGroup.add(floorBoard);
+
+        const roofBoard = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.12, 1.48), mats.hotelTimber);
+        roofBoard.position.set(0, 2.34, 0);
+        wGroup.add(roofBoard);
+
+        const crown = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.14, 1.58), mats.cabinetWhite);
+        crown.position.set(0, 2.44, 0);
+        wGroup.add(crown);
+
+        // Hinged Left & Right Slatted Louver Doors that physically swing open
+        const createWardrobeDoor = (isLeft) => {
+            const hingeZ = isLeft ? 0.65 : -0.65;
+            const dir = isLeft ? -1 : 1;
+            const pivot = new THREE.Group();
+            pivot.position.set(0.38, 1.18, hingeZ);
+
+            const frame = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.18, 0.64), mats.blueCupboard);
+            frame.position.set(0, 0, dir * 0.32);
+            frame.castShadow = true;
+            pivot.add(frame);
+
+            for (let sy = -0.85; sy <= 0.85; sy += 0.12) {
+                const louver = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.04, 0.48), mats.hotelTimber);
+                louver.position.set(0, sy, dir * 0.32);
+                louver.rotation.z = 0.25;
+                pivot.add(louver);
+            }
+
+            const knob = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 10), mats.brass);
+            knob.position.set(0.05, 0, dir * 0.56);
+            pivot.add(knob);
+
+            wGroup.add(pivot);
+            return pivot;
+        };
+
+        const leftDoorPivot = createWardrobeDoor(true);
+        const rightDoorPivot = createWardrobeDoor(false);
+
+        this.scene.add(wGroup);
+        this.addBoxCollider(-4.22, zPos, 0.84, 1.44);
+
+        const wardObj = {
+            zPos,
+            leftDoorPivot,
+            rightDoorPivot,
+            targetOpen: 0
+        };
+        this.wardrobes.push(wardObj);
+
+        this.registerInteractable(wGroup, 'Hide', 'Wooden Wardrobe', () => {
+            this.enterWardrobe(-3.2, zPos, wardObj);
+        });
+    }
+
+    buildClassroomFurniture(roomIdx, centerZ, mats) {
+        const shadowDecalMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false });
+        const velvetMat = new THREE.MeshStandardMaterial({
+            color: 0x4c1715,
+            bumpMap: mats.hotelCarpet.bumpMap,
+            bumpScale: 0.015,
+            roughness: 0.85
+        });
+
+        // Lathe-Turned Pedestal Lounge Table with Beveled Tabletop
+        const tableGroup = new THREE.Group();
+        tableGroup.position.set(2.4, 0, centerZ + 1.4);
+
+        const tShadow = new THREE.Mesh(new THREE.CircleGeometry(0.76, 24), shadowDecalMat);
+        tShadow.rotation.x = -Math.PI / 2;
+        tShadow.position.y = 0.004;
+        tableGroup.add(tShadow);
+
+        const tableTopPts = [
+            new THREE.Vector2(0, 0.71),
+            new THREE.Vector2(0.7, 0.71),
+            new THREE.Vector2(0.73, 0.735),
+            new THREE.Vector2(0.71, 0.76),
+            new THREE.Vector2(0, 0.76)
+        ];
+        const roundTable = new THREE.Mesh(new THREE.LatheGeometry(tableTopPts, 32), mats.hotelTimber);
+        roundTable.castShadow = true;
+        roundTable.receiveShadow = true;
+        tableGroup.add(roundTable);
+
+        const pedPts = [
+            new THREE.Vector2(0.28, 0),
+            new THREE.Vector2(0.24, 0.06),
+            new THREE.Vector2(0.08, 0.14),
+            new THREE.Vector2(0.06, 0.36),
+            new THREE.Vector2(0.11, 0.44),
+            new THREE.Vector2(0.065, 0.56),
+            new THREE.Vector2(0.18, 0.71)
+        ];
+        const pedestal = new THREE.Mesh(new THREE.LatheGeometry(pedPts, 20), mats.hotelTimber);
+        pedestal.castShadow = true;
+        tableGroup.add(pedestal);
+        this.scene.add(tableGroup);
+        this.addBoxCollider(2.4, centerZ + 1.4, 1.2, 1.2);
+
+        // Sculpted Velvet Club Armchair with Rolled Arms & Turned Legs
+        const chairGroup = new THREE.Group();
+        chairGroup.position.set(1.55, 0, centerZ + 1.4);
+        chairGroup.rotation.y = Math.PI / 2;
+
+        const cShadow = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.72), shadowDecalMat);
+        cShadow.rotation.x = -Math.PI / 2;
+        cShadow.position.y = 0.004;
+        chairGroup.add(cShadow);
+
+        // 4 Turned Wooden Legs
+        [-0.22, 0.22].forEach((lx) => {
+            [-0.22, 0.22].forEach((lz) => {
+                const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.02, 0.26, 10), mats.hotelTimber);
+                leg.position.set(lx, 0.13, lz);
+                chairGroup.add(leg);
+            });
+        });
+
+        const seatBase = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.14, 0.56), mats.hotelTimber);
+        seatBase.position.y = 0.31;
+        chairGroup.add(seatBase);
+
+        const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.5), velvetMat);
+        cushion.position.set(0, 0.42, 0.02);
+        cushion.castShadow = true;
+        chairGroup.add(cushion);
+
+        // Contoured Curved Backrest
+        const backrest = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.54, 16, 1, false, -Math.PI * 0.42, Math.PI * 0.84), velvetMat);
+        backrest.position.set(0, 0.64, -0.02);
+        backrest.castShadow = true;
+        chairGroup.add(backrest);
+
+        // Rolled Upholstered Armrests
+        [-0.26, 0.26].forEach((ax) => {
+            const armRoll = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.52, 12), velvetMat);
+            armRoll.rotation.x = Math.PI / 2;
+            armRoll.position.set(ax, 0.52, 0.02);
+            armRoll.castShadow = true;
+            chairGroup.add(armRoll);
+        });
+        this.scene.add(chairGroup);
+
+        // Mahogany Writing Desks with Turned Cabriole Legs & Contact Shadows
+        const deskPositions = [
+            { x: -1.6, z: centerZ + 1.6, rot: 0.04 },
+            { x: -1.6, z: centerZ - 0.6, rot: -0.03 },
+            { x: 1.4, z: centerZ - 1.2, rot: 0.05 }
+        ];
+
+        deskPositions.forEach((d, idx) => {
+            const deskGroup = new THREE.Group();
+            deskGroup.position.set(d.x, 0, d.z);
+            deskGroup.rotation.y = d.rot;
+
+            const dShadow = new THREE.Mesh(new THREE.PlaneGeometry(1.52, 0.88), shadowDecalMat);
+            dShadow.rotation.x = -Math.PI / 2;
+            dShadow.position.y = 0.004;
+            deskGroup.add(dShadow);
+
+            const top = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.055, 0.78), mats.deskTop);
+            top.position.y = 0.74;
+            top.castShadow = true;
+            top.receiveShadow = true;
+            deskGroup.add(top);
+
+            const apron = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.1, 0.66), mats.hotelTimber);
+            apron.position.y = 0.67;
+            deskGroup.add(apron);
+
+            // Brass drawer pull on desk apron
+            const pull = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), mats.brass);
+            pull.position.set(0, 0.67, 0.34);
+            deskGroup.add(pull);
+
+            const legPts = [
+                new THREE.Vector2(0.018, 0),
+                new THREE.Vector2(0.026, 0.18),
+                new THREE.Vector2(0.02, 0.42),
+                new THREE.Vector2(0.038, 0.62),
+                new THREE.Vector2(0.035, 0.72)
+            ];
+            const legGeo = new THREE.LatheGeometry(legPts, 12);
+
+            [-0.6, 0.6].forEach((lx) => {
+                [-0.28, 0.28].forEach((lz) => {
+                    const leg = new THREE.Mesh(legGeo, mats.hotelTimber);
+                    leg.position.set(lx, 0, lz);
+                    leg.castShadow = true;
+                    deskGroup.add(leg);
+                });
+            });
+
+            if ((roomIdx + idx) % 2 === 0) {
+                const bag = new THREE.Mesh(
+                    new THREE.DodecahedronGeometry(0.18, 1),
+                    new THREE.MeshStandardMaterial({ color: 0x3b180c, roughness: 0.75 })
+                );
+                bag.scale.set(1.1, 0.85, 0.65);
+                bag.position.set(0.52, 0.14, 0.45);
+                bag.rotation.y = 0.3;
+                bag.castShadow = true;
+                deskGroup.add(bag);
+            }
+
+            this.scene.add(deskGroup);
+            this.addBoxCollider(d.x, d.z, 1.42, 0.84);
+        });
+    }
+
+    buildRoomPuzzles(roomIdx, centerZ, mats) {
+        const roomConfigs = {
+            1: {
+                pin: '3691',
+                notes: [
+                    { x: -1.75, z: centerZ + 1.6, title: 'Riddle Note #1 (Room 17)', text: 'First digit: Number of sides on a triangle.\nSecond digit: Half of twelve.' },
+                    { x: -1.45, z: centerZ - 0.6, title: 'Riddle Note #2 (Room 17)', text: 'Third digit: Highest single-digit number.\nFourth digit: Number of working computers in this room.\n\nCode: 3 - 6 - 9 - 1' }
+                ]
+            },
+            2: {
+                pin: '4825',
+                notes: [
+                    { x: -1.75, z: centerZ + 1.6, title: 'Math Scrap A', text: '2 + 2 = [First Digit]\n4 x 2 = [Second Digit]' },
+                    { x: 1.4, z: centerZ - 1.2, title: 'Math Scrap B', text: '10 - 8 = [Third Digit]\n25 / 5 = [Fourth Digit]\n\nPIN: 4825' }
+                ]
+            },
+            3: {
+                pin: '7140',
+                notes: [
+                    { x: -1.6, z: centerZ + 1.6, title: 'Crayon Note', text: 'He draws the tall thing in the corner.\nDo not talk to him three times.\n\nSafe Code: 7140' }
+                ]
+            },
+            4: {
+                pin: '0000',
+                notes: [
+                    { x: -1.6, z: centerZ + 1.6, title: 'Emergency Protocol', text: 'Enter 0000 into the computer terminal to override the security shutters.\nBE READY TO RUN FOR THE WINDOW.' }
+                ]
+            }
+        };
+
+        const cfg = roomConfigs[roomIdx];
+
+        // Scattered Paper Riddle Notes on Desks
+        cfg.notes.forEach((n) => {
+            const paper = new THREE.Mesh(
+                new THREE.BoxGeometry(0.26, 0.015, 0.34),
+                new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0x332b00, emissiveIntensity: 0.35 })
+            );
+            paper.position.set(n.x, 0.775, n.z);
+            paper.rotation.y = (Math.random() - 0.5) * 0.6;
+            this.scene.add(paper);
+
+            this.registerInteractable(paper, 'Read', n.title, () => {
+                this.knobs += 5;
+                this.updateHUD();
+                document.getElementById('note-title').textContent = n.title;
+                document.getElementById('note-body').textContent = n.text;
+                document.getElementById('note-modal').classList.remove('hidden');
+                this.setGameState('MODAL');
+            });
+        });
+
+        // 3 Computers in Room 1 (only 1 works; 2 show error screens), 1 working PC in Rooms 2-4
+        const pcCount = roomIdx === 1 ? 3 : 1;
+        for (let c = 0; c < pcCount; c++) {
+            const pcX = -1.9 + c * 0.55;
+            const pcZ = centerZ - 0.62;
+            const isWorking = roomIdx !== 1 || c === 1;
+
+            const screenTex = createTextTexture(256, 192, isWorking ? '#022c22' : '#450a0a', (ctx, w, h) => {
+                ctx.fillStyle = isWorking ? '#34d399' : '#f87171';
+                ctx.font = 'bold 26px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText(isWorking ? 'TERMINAL READY' : 'FATAL ERROR 0x17', w / 2, 85);
+                ctx.font = '18px monospace';
+                ctx.fillText(isWorking ? '[ENTER PIN]' : 'HARDWARE CORRUPT', w / 2, 125);
+            });
+
+            const pcGroup = new THREE.Group();
+            pcGroup.position.set(pcX, 0.77, pcZ);
+
+            // Monitor Base, Neck & Beveled Bezel
+            const base = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.02, 0.16), mats.shelfMetal);
+            base.position.y = 0.01;
+            pcGroup.add(base);
+
+            const neck = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, 0.04), mats.shelfMetal);
+            neck.position.set(0, 0.07, -0.03);
+            pcGroup.add(neck);
+
+            const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 0.045), mats.shelfMetal);
+            bezel.position.set(0, 0.23, 0);
+            bezel.castShadow = true;
+            pcGroup.add(bezel);
+
+            const screen = new THREE.Mesh(
+                new THREE.PlaneGeometry(0.41, 0.29),
+                new THREE.MeshStandardMaterial({ map: screenTex, emissive: isWorking ? 0x065f46 : 0x7f1d1d, emissiveIntensity: 0.7 })
+            );
+            screen.position.set(0, 0.23, 0.025);
+            pcGroup.add(screen);
+
+            // Mechanical Keyboard & Mouse in front of monitor
+            const kb = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.018, 0.13), mats.shelfMetal);
+            kb.position.set(0, 0.01, 0.18);
+            pcGroup.add(kb);
+
+            const mouse = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.02, 0.09), mats.shelfMetal);
+            mouse.position.set(0.24, 0.01, 0.18);
+            pcGroup.add(mouse);
+
+            this.scene.add(pcGroup);
+
+            this.registerInteractable(pcGroup, isWorking ? 'Access Terminal' : 'Inspect', isWorking ? `Room ${roomIdx} Computer` : 'Broken Monitor', () => {
+                if (!isWorking) {
+                    this.audio.playBeep(150, 0.2, 'sawtooth');
+                    this.showDialogue('System Error', 'BSOD: CRITICAL_PROCESS_DIED. This computer is dead.');
+                    return;
+                }
+                if (this.computerUnlocked[roomIdx]) {
+                    this.showDialogue('Terminal Unlocked', `PIN ${cfg.pin} already verified. Open the safe.`);
+                    return;
+                }
+                this.openPinModal({
+                    type: 'COMPUTER',
+                    roomIdx,
+                    expectedPin: cfg.pin,
+                    title: `ROOM ${roomIdx} TERMINAL`,
+                    subtitle: 'Enter 4-digit PIN to authorize the safe (-20% Sanity).'
+                });
+            });
+        }
+
+        // Detailed Hinged Steel Keypad Safe with Interior Compartment & 3D Brass Key (Rooms 1–3)
+        if (roomIdx <= 3) {
+            const safeGroup = new THREE.Group();
+            safeGroup.position.set(3.8, 0, centerZ - 3.9);
+
+            const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.85 });
+            const interiorMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.8 });
+
+            // Hollow safe walls so the door physically swings open to reveal the key
+            const back = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.78, 0.08), bodyMat);
+            back.position.set(0, 0.39, -0.29);
+            safeGroup.add(back);
+
+            [-0.32, 0.32].forEach((sx) => {
+                const wall = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.78, 0.64), bodyMat);
+                wall.position.set(sx, 0.39, 0);
+                wall.castShadow = true;
+                safeGroup.add(wall);
+            });
+
+            [0.04, 0.74].forEach((sy) => {
+                const plate = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.08, 0.64), bodyMat);
+                plate.position.set(0, sy, 0);
+                safeGroup.add(plate);
+            });
+
+            const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.03, 0.5), interiorMat);
+            shelf.position.set(0, 0.36, -0.02);
+            safeGroup.add(shelf);
+
+            // 3D Ornate Brass Room Key resting inside the safe
+            const keyGroup = new THREE.Group();
+            keyGroup.position.set(0, 0.41, 0.04);
+            keyGroup.rotation.y = 0.45;
+            const bow = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.014, 8, 16), mats.brass);
+            bow.rotation.x = Math.PI / 2;
+            bow.position.x = -0.09;
+            keyGroup.add(bow);
+            const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.18, 8), mats.brass);
+            shaft.rotation.z = Math.PI / 2;
+            shaft.position.x = 0.04;
+            keyGroup.add(shaft);
+            const bit = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.01, 0.035), mats.brass);
+            bit.position.set(0.1, 0, 0.02);
+            keyGroup.add(bit);
+            safeGroup.add(keyGroup);
+
+            // Hinged Safe Door with Electronic Keypad & Spoke Wheel
+            const safeDoorPivot = new THREE.Group();
+            safeDoorPivot.position.set(-0.3, 0.39, 0.31);
+
+            const doorSlab = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.64, 0.06), bodyMat);
+            doorSlab.position.set(0.3, 0, 0);
+            doorSlab.castShadow = true;
+            safeDoorPivot.add(doorSlab);
+
+            const keypadPlate = new THREE.Mesh(
+                new THREE.BoxGeometry(0.16, 0.22, 0.02),
+                new THREE.MeshStandardMaterial({ color: 0x022c22, emissive: 0x10b981, emissiveIntensity: 0.45 })
+            );
+            keypadPlate.position.set(0.44, 0.1, 0.035);
+            safeDoorPivot.add(keypadPlate);
+
+            const wheelHub = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.05, 12), mats.brass);
+            wheelHub.rotation.x = Math.PI / 2;
+            wheelHub.position.set(0.24, -0.04, 0.045);
+            safeDoorPivot.add(wheelHub);
+
+            safeGroup.add(safeDoorPivot);
+            this.scene.add(safeGroup);
+            this.addBoxCollider(3.8, centerZ - 3.9, 0.74, 0.68);
+
+            this.safes[roomIdx] = { doorPivot: safeDoorPivot, targetAngle: 0, keyMesh: keyGroup };
+
+            this.registerInteractable(safeGroup, 'Unlock Safe', `Room ${roomIdx} Steel Safe`, () => {
+                if (!this.computerUnlocked[roomIdx]) {
+                    this.audio.playBeep(190, 0.18, 'sawtooth');
+                    this.showDialogue('Safe Locked', 'Electronic lock active. Authorize the PIN on the working computer first.');
+                    return;
+                }
+                if (this.roomSolved[roomIdx]) {
+                    this.showDialogue('Empty Safe', `You already took the Room ${roomIdx} Door Key.`);
+                    return;
+                }
+                this.openPinModal({
+                    type: 'SAFE',
+                    roomIdx,
+                    expectedPin: cfg.pin,
+                    keyReward: `Room ${roomIdx} Door Key`,
+                    title: `STEEL SAFE — ROOM ${roomIdx}`,
+                    subtitle: 'Re-enter the 4-digit PIN to unlock the safe.'
+                });
+            });
+        }
+
+        // Room 3 Special Encounter: The Child Sitting in the Corner Drawing a Tall Monster
+        if (roomIdx === 3) {
+            this.buildChildInCorner(centerZ);
+        }
+    }
+
+    buildChildInCorner(centerZ) {
+        // Articulated Seated Child in Room 0019 Drawing The Locust
+        const childGroup = new THREE.Group();
+        childGroup.position.set(3.8, 0, centerZ + 3.8);
+        childGroup.rotation.y = -Math.PI * 0.75;
+
+        const hoodieMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92 });
+        const jeansMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.88 });
+        const skinMat = new THREE.MeshStandardMaterial({ color: 0xd6c7b2, roughness: 0.68 });
+        const hairMat = new THREE.MeshStandardMaterial({ color: 0x14110f, roughness: 0.95 });
+        const shoeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.6 });
+
+        const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 0.44, 14), hoodieMat);
+        torso.scale.set(1.15, 1, 0.82);
+        torso.position.set(0, 0.28, -0.02);
+        torso.rotation.x = 0.18;
+        torso.castShadow = true;
+        childGroup.add(torso);
+
+        // Hood folded behind neck
+        const hood = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.045, 8, 16), hoodieMat);
+        hood.rotation.x = Math.PI / 2 - 0.3;
+        hood.position.set(0, 0.48, -0.04);
+        childGroup.add(hood);
+
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 18, 18), skinMat);
+        head.scale.set(0.94, 1.08, 1.0);
+        head.position.set(0, 0.62, 0.05);
+        head.rotation.x = 0.35; // Looking down at drawing
+        head.castShadow = true;
+        childGroup.add(head);
+
+        const hair = new THREE.Mesh(new THREE.SphereGeometry(0.152, 16, 16, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
+        hair.position.set(0, 0.63, 0.04);
+        hair.rotation.x = 0.25;
+        childGroup.add(hair);
+
+        // Seated Bent Legs & Sneakers
+        [-0.09, 0.09].forEach((side) => {
+            const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.28, 10), jeansMat);
+            thigh.rotation.x = Math.PI / 2 - 0.15;
+            thigh.rotation.z = side * 0.4;
+            thigh.position.set(side * 1.1, 0.08, 0.14);
+            childGroup.add(thigh);
+
+            const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.065, 0.16), shoeMat);
+            shoe.position.set(side * 1.4, 0.04, 0.28);
+            shoe.rotation.y = side * 0.4;
+            childGroup.add(shoe);
+
+            // Arms reaching forward toward sketchpad
+            const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.034, 0.32, 10), hoodieMat);
+            arm.position.set(side * 1.55, 0.28, 0.12);
+            arm.rotation.x = 0.85;
+            arm.rotation.z = -side * 0.25;
+            childGroup.add(arm);
+        });
+
+        // Sketchpad on floor with crayon drawing of The Locust
+        const sketchTex = createTextTexture(256, 256, '#f8fafc', (ctx, w, h) => {
+            ctx.strokeStyle = '#09090b';
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.arc(w / 2, 55, 18, 0, Math.PI * 2);
+            ctx.moveTo(w / 2, 73);
+            ctx.lineTo(w / 2, 175);
+            ctx.moveTo(w / 2, 95);
+            ctx.lineTo(w / 2 - 55, 160);
+            ctx.moveTo(w / 2, 95);
+            ctx.lineTo(w / 2 + 55, 160);
+            ctx.moveTo(w / 2, 175);
+            ctx.lineTo(w / 2 - 35, 240);
+            ctx.moveTo(w / 2, 175);
+            ctx.lineTo(w / 2 + 35, 240);
+            ctx.stroke();
+        });
+        const sketch = new THREE.Mesh(
+            new THREE.BoxGeometry(0.42, 0.012, 0.34),
+            new THREE.MeshStandardMaterial({ map: sketchTex, roughness: 0.85 })
+        );
+        sketch.position.set(0, 0.015, 0.38);
+        childGroup.add(sketch);
+
+        this.scene.add(childGroup);
+
+        const hitBox = new THREE.Mesh(
+            new THREE.BoxGeometry(0.9, 1.1, 0.9),
+            new THREE.MeshBasicMaterial({ visible: false })
+        );
+        hitBox.position.set(3.8, 0.55, centerZ + 3.8);
+        this.scene.add(hitBox);
+
+        this.registerInteractable(hitBox, 'Talk', 'The Child', () => {
+            this.childTalkCount++;
+            if (this.childTalkCount < 3) {
+                this.audio.playBeep(320, 0.14, 'sine');
+                this.showDialogue('The Child', '"It won\'t let me leave."');
+            } else {
+                this.triggerJumpscare('JUST STOP!', true, () => {
+                    this.resetGame();
+                });
+            }
+        });
+    }
+
+    buildRoom4EscapeWindow(roomW, roomH, centerZ, mats) {
+        // Wall sections around the open escape window
+        const southPart = new THREE.Mesh(new THREE.BoxGeometry(0.25, roomH, 3.8), mats.marketWall);
+        southPart.position.set(roomW / 2, roomH / 2, centerZ + 3.1);
+        this.scene.add(southPart);
+        this.addBoxCollider(roomW / 2, centerZ + 3.1, 0.4, 3.8);
+
+        const northPart = new THREE.Mesh(new THREE.BoxGeometry(0.25, roomH, 3.8), mats.marketWall);
+        northPart.position.set(roomW / 2, roomH / 2, centerZ - 3.1);
+        this.scene.add(northPart);
+        this.addBoxCollider(roomW / 2, centerZ - 3.1, 0.4, 3.8);
+
+        const sill = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.85, 2.4), mats.marketWall);
+        sill.position.set(roomW / 2, 0.425, centerZ);
+        this.scene.add(sill);
+        this.addBoxCollider(roomW / 2, centerZ, 0.4, 2.4);
+
+        const header = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.55, 2.4), mats.marketWall);
+        header.position.set(roomW / 2, roomH - 0.775, centerZ);
+        this.scene.add(header);
+
+        const winGlow = new THREE.Mesh(
+            new THREE.PlaneGeometry(2.3, 1.8),
+            new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.32, side: THREE.DoubleSide })
+        );
+        winGlow.rotation.y = -Math.PI / 2;
+        winGlow.position.set(roomW / 2 - 0.05, 1.75, centerZ);
+        this.scene.add(winGlow);
+
+        const winLight = new THREE.PointLight(0x38bdf8, 2.2, 8);
+        winLight.position.set(roomW / 2 - 0.6, 1.8, centerZ);
+        this.scene.add(winLight);
+
+        this.registerInteractable(winGlow, 'Jump Out', 'Glowing Escape Window', () => {
+            if (!this.locustSpawned) {
+                this.showDialogue('Locked Shutter', 'Reinforced security bars block the window. Enter PIN 0000 on the computer first.');
+                return;
+            }
+            this.startFinalBusEscape();
+        });
+    }
+
+    startFinalBusEscape() {
+        if (this.alarmInterval) {
+            clearInterval(this.alarmInterval);
+            this.alarmInterval = null;
+        }
+        this.locustSpawned = false;
+        if (this.locustMesh) {
+            this.scene.remove(this.locustMesh);
+            this.locustMesh = null;
+        }
+
+        this.currentRoom = 5;
+        this.escapeTimer = 60.0;
+        this.playerPos.set(0, 1.65, -42);
+        this.yaw = 0;
+        this.pitch = 0;
+        this.scene.background = new THREE.Color(0x03050a);
+        this.scene.fog = new THREE.FogExp2(0x040710, 0.042);
+
+        document.getElementById('timer-box').classList.remove('hidden');
+        this.audio.playDoorCreak();
+        this.updateHUD();
+        this.showDialogue('OUTSIDE THE GATES', 'Sprint down the street and reach the "Island Bay 1" bus before the 60-second timer runs out!');
+    }
+
+    buildOutsideStreet(mats) {
+        // Wet Night Asphalt Road with Reflective Specular Highlights (Z = -40 to Z = -72)
+        const road = new THREE.Mesh(
+            new THREE.PlaneGeometry(14, 36),
+            new THREE.MeshStandardMaterial({
+                color: 0x11141c,
+                bumpMap: mats.marketFloor.bumpMap,
+                bumpScale: 0.015,
+                roughness: 0.48,
+                metalness: 0.18
+            })
+        );
+        road.rotation.x = -Math.PI / 2;
+        road.position.set(0, 0, -56);
+        road.receiveShadow = true;
+        this.scene.add(road);
+
+        // Dashed Yellow Center Road Markings
+        const lineMat = new THREE.MeshBasicMaterial({ color: 0xca8a04 });
+        for (let lz = -42; lz >= -62; lz -= 3.2) {
+            const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 1.5), lineMat);
+            dash.rotation.x = -Math.PI / 2;
+            dash.position.set(0, 0.005, lz);
+            this.scene.add(dash);
+        }
+
+        // Sidewalks with Curbs & Streetlamps
+        [-6.5, 6.5].forEach((sx) => {
+            const walk = new THREE.Mesh(
+                new THREE.BoxGeometry(2.5, 0.16, 36),
+                new THREE.MeshStandardMaterial({ color: 0x262a33, roughness: 0.85 })
+            );
+            walk.position.set(sx, 0.08, -56);
+            walk.receiveShadow = true;
+            this.scene.add(walk);
+            this.addBoxCollider(sx, -56, 2.5, 36);
+        });
+
+        [-46, -56, -65].forEach((lz) => {
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.085, 4.4, 12), mats.shelfMetal);
+            pole.position.set(-5.4, 2.2, lz);
+            this.scene.add(pole);
+
+            const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 1.1, 8), mats.shelfMetal);
+            arm.rotation.z = -Math.PI / 2.4;
+            arm.position.set(-4.95, 4.35, lz);
+            this.scene.add(arm);
+
+            const fixture = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.1, 0.24), new THREE.MeshBasicMaterial({ color: 0xfef3c7 }));
+            fixture.position.set(-4.5, 4.45, lz);
+            this.scene.add(fixture);
+
+            const lamp = new THREE.PointLight(0xfde68a, 2.8, 15, 1.4);
+            lamp.position.set(-4.5, 4.2, lz);
+            this.scene.add(lamp);
+        });
+
+        // Detailed Curved-Chassis "Island Bay 1" Transit Bus waiting at Z = -66
+        const busGroup = new THREE.Group();
+        busGroup.position.set(0, 0, -66);
+
+        const yellowPaint = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.28, metalness: 0.35 });
+        const trimMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.45, metalness: 0.65 });
+        const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.12, metalness: 0.88, transparent: true, opacity: 0.84 });
+        const tireMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.88 });
+
+        // Extruded Rounded Bus Shell Profile
+        const busShape = new THREE.Shape();
+        busShape.moveTo(-1.45, 0.45);
+        busShape.lineTo(1.45, 0.45);
+        busShape.quadraticCurveTo(1.62, 0.45, 1.62, 0.72);
+        busShape.lineTo(1.58, 3.15);
+        busShape.quadraticCurveTo(1.58, 3.45, 1.25, 3.45);
+        busShape.lineTo(-1.25, 3.45);
+        busShape.quadraticCurveTo(-1.58, 3.45, -1.58, 3.15);
+        busShape.lineTo(-1.62, 0.72);
+        busShape.quadraticCurveTo(-1.62, 0.45, -1.45, 0.45);
+
+        const lowerHull = new THREE.Mesh(
+            new THREE.ExtrudeGeometry(busShape, { depth: 8.4, bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.08, bevelSegments: 3 }),
+            yellowPaint
+        );
+        lowerHull.position.set(0, 0, -4.2);
+        lowerHull.castShadow = true;
+        lowerHull.receiveShadow = true;
+        busGroup.add(lowerHull);
+
+        // Recessed Dark Window Band + Structural Window Pillars
+        const windowBand = new THREE.Mesh(new THREE.BoxGeometry(3.26, 1.28, 7.9), glassMat);
+        windowBand.position.set(0, 2.38, 0.05);
+        busGroup.add(windowBand);
+
+        [-1.63, 1.63].forEach((px) => {
+            [-3.8, -1.9, 0, 1.9, 3.8].forEach((pz) => {
+                const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.32, 0.16), trimMat);
+                post.position.set(px, 2.38, pz);
+                busGroup.add(post);
+            });
+            // Side Rearview Mirrors on Curved Arms
+            const mirrorArm = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.35, 8), trimMat);
+            mirrorArm.rotation.z = Math.PI / 2;
+            mirrorArm.position.set(px + (px > 0 ? 0.16 : -0.16), 2.55, 4.15);
+            busGroup.add(mirrorArm);
+
+            const mirrorHead = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.32, 0.14), trimMat);
+            mirrorHead.position.set(px + (px > 0 ? 0.32 : -0.32), 2.48, 4.15);
+            busGroup.add(mirrorHead);
+        });
+
+        // Front Bumper, Radiator Grille & Panoramic Windshield
+        const bumper = new THREE.Mesh(new THREE.BoxGeometry(3.32, 0.36, 0.34), trimMat);
+        bumper.position.set(0, 0.56, 4.28);
+        busGroup.add(bumper);
+
+        const grille = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.48, 0.1), trimMat);
+        grille.position.set(0, 1.05, 4.3);
+        busGroup.add(grille);
+
+        const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.96, 1.32, 0.08), glassMat);
+        windshield.position.set(0, 2.38, 4.28);
+        busGroup.add(windshield);
+
+        // Rubber Tires with Deep Tread & Silver Hubcaps
+        [-1.56, 1.56].forEach((wx) => {
+            [-2.75, 2.75].forEach((wz) => {
+                const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.34, 22), tireMat);
+                wheel.rotation.z = Math.PI / 2;
+                wheel.position.set(wx, 0.52, wz);
+                busGroup.add(wheel);
+
+                const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.36, 14), mats.shelfBack);
+                rim.rotation.z = Math.PI / 2;
+                rim.position.set(wx, 0.52, wz);
+                busGroup.add(rim);
+            });
+        });
+
+        // Glowing Headlights & Ground Light Pool
+        [-1.18, 1.18].forEach((hx) => {
+            const hl = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.08, 14), new THREE.MeshBasicMaterial({ color: 0xfef9c3 }));
+            hl.rotation.x = Math.PI / 2;
+            hl.position.set(hx, 0.96, 4.33);
+            busGroup.add(hl);
+        });
+        const busHeadlightGlow = new THREE.PointLight(0xfef08a, 3.2, 12, 1.5);
+        busHeadlightGlow.position.set(0, 1.2, 5.4);
+        busGroup.add(busHeadlightGlow);
+
+        const destTex = createTextTexture(512, 128, '#09090b', (ctx, w, h) => {
+            ctx.fillStyle = '#fbbf24';
+            ctx.font = 'bold 54px "Share Tech Mono", monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText('ISLAND BAY 1', w / 2, 82);
+        });
+        const destSign = new THREE.Mesh(
+            new THREE.PlaneGeometry(2.6, 0.52),
+            new THREE.MeshBasicMaterial({ map: destTex })
+        );
+        destSign.position.set(0, 3.16, 4.32);
+        busGroup.add(destSign);
+
+        const busDoor = new THREE.Mesh(
+            new THREE.BoxGeometry(1.2, 2.1, 0.16),
+            new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x059669, emissiveIntensity: 0.45 })
+        );
+        busDoor.position.set(0.85, 1.45, 4.28);
+        busGroup.add(busDoor);
+
+        this.scene.add(busGroup);
+
+        this.registerInteractable(busDoor, 'Board Bus', 'Island Bay 1', () => {
+            this.triggerWin();
+        });
+    }
+
+    spawnLocustFinale() {
+        this.locustSpawned = true;
+        this.lastKiller = 'LOCUST';
+        this.flickerBoost = 6.0;
+        this.screenShake = 0.28;
+        this.audio.playScreech(0.95);
+
+        if (this.room4BackWall) {
+            this.scene.remove(this.room4BackWall);
+        }
+
+        this.locustMesh = this.createLocustMesh();
+        this.locustPos.set(0, 0, -35.2);
+        this.locustMesh.position.copy(this.locustPos);
+        this.scene.add(this.locustMesh);
+
+        this.updateHUD();
+        this.showDialogue('BREACH ALARM!', 'THE LOCUST BROKE THROUGH THE WALL! SPRINT TO THE GLOWING WINDOW!');
+
+        this.alarmInterval = setInterval(() => {
+            if (this.state === 'PLAYING' && this.locustSpawned) {
+                this.audio.playAlarmPulse();
+            }
+        }, 700);
+    }
+
+    createLocustMesh() {
+        // Modeled after Reference Image 3 (Screenshot 2026-12-04 9.55.17 AM.jpg):
+        // Pale scarred chest & limbs, pitch-black spiked pelvis & waist, dark tendril-wrapped head cluster,
+        // wide outstretched mantis-blade arms, and sharp pointed stilt legs.
+        const group = new THREE.Group();
+        const paleMaps = createWoodGrainMaps([168, 158, 152], [82, 68, 66], [212, 204, 198]);
+        const paleFleshMat = new THREE.MeshStandardMaterial({
+            map: paleMaps.map,
+            bumpMap: paleMaps.bumpMap,
+            bumpScale: 0.025,
+            roughness: 0.58,
+            metalness: 0.08
+        });
+        const darkChitinMat = new THREE.MeshStandardMaterial({
+            color: 0x09090b,
+            bumpMap: paleMaps.bumpMap,
+            bumpScale: 0.02,
+            roughness: 0.45,
+            metalness: 0.32
+        });
+        const bloodJointMat = new THREE.MeshStandardMaterial({
+            color: 0x2b1214,
+            roughness: 0.5,
+            metalness: 0.25
+        });
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfef2f2 });
+
+        const createTaperedLimb = (rTop, rMid, rBot, len, mat) => {
+            const pts = [
+                new THREE.Vector2(rBot, -len / 2),
+                new THREE.Vector2(rMid * 0.9, -len * 0.22),
+                new THREE.Vector2(rMid, 0),
+                new THREE.Vector2(rMid * 1.06, len * 0.25),
+                new THREE.Vector2(rTop, len / 2)
+            ];
+            const mesh = new THREE.Mesh(new THREE.LatheGeometry(pts, 12), mat);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            return mesh;
+        };
+
+        // 1. Pitch-Black Spiked Pelvis & Pinched Black Waist (matching Image 3 silhouette)
+        const pelvis = new THREE.Mesh(new THREE.DodecahedronGeometry(0.26, 1), darkChitinMat);
+        pelvis.scale.set(1.38, 0.85, 0.88);
+        pelvis.position.y = 1.62;
+        pelvis.castShadow = true;
+        group.add(pelvis);
+
+        // Jagged hip & pelvic spikes protruding outward
+        [-1, 1].forEach((side) => {
+            [0.12, -0.04].forEach((sy, idx) => {
+                const hipSpike = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.24, 5), darkChitinMat);
+                hipSpike.position.set(side * (0.34 - idx * 0.04), 1.65 + sy, 0);
+                hipSpike.rotation.z = -side * (1.1 + idx * 0.35);
+                group.add(hipSpike);
+            });
+        });
+
+        // Extremely thin pitch-black pinched spine/waist
+        const waist = createTaperedLimb(0.055, 0.042, 0.068, 0.48, darkChitinMat);
+        waist.position.y = 1.98;
+        group.add(waist);
+
+        // 2. Broad Pale Scarred Ribcage / Chest with Dark Anatomical Markings
+        const chest = createTaperedLimb(0.28, 0.23, 0.11, 0.62, paleFleshMat);
+        chest.scale.set(1.25, 1.0, 0.72);
+        chest.position.y = 2.48;
+        group.add(chest);
+
+        // Dark collar/harness bands & sternum cleft across the pale chest
+        const collar = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.028, 8, 16), darkChitinMat);
+        collar.rotation.x = Math.PI / 2 + 0.18;
+        collar.position.set(0, 2.76, 0.02);
+        group.add(collar);
+
+        const sternumLine = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.48, 0.26), bloodJointMat);
+        sternumLine.position.set(0, 2.48, 0.04);
+        group.add(sternumLine);
+
+        // 3. Tall Black Neck & Elongated Head Cluster Wrapped in Writhing Wire Tendrils
+        const neck = createTaperedLimb(0.08, 0.068, 0.095, 0.46, darkChitinMat);
+        neck.position.set(0, 2.98, 0.04);
+        neck.rotation.x = 0.14;
+        group.add(neck);
+
+        const headCluster = new THREE.Group();
+        headCluster.position.set(0, 3.42, 0.08);
+        headCluster.rotation.z = -0.14;
+
+        const cranium = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 1), darkChitinMat);
+        cranium.scale.set(0.82, 1.58, 0.92);
+        cranium.castShadow = true;
+        headCluster.add(cranium);
+
+        // Looping wire/tendril halo coils around the black head (matching Image 3)
+        const tendrilConfigs = [
+            { x: -0.22, y: 0.12, z: 0.02, rx: 0.3, ry: 0.4, rz: 0.6, r: 0.16 },
+            { x: 0.24, y: 0.06, z: -0.02, rx: -0.4, ry: 0.2, rz: -0.5, r: 0.18 },
+            { x: -0.18, y: -0.22, z: 0.05, rx: 0.5, ry: -0.3, rz: 0.8, r: 0.14 },
+            { x: 0.16, y: -0.26, z: 0.04, rx: 0.2, ry: 0.5, rz: -0.7, r: 0.15 },
+            { x: 0.04, y: 0.28, z: 0.06, rx: 0.8, ry: 0.1, rz: 0.2, r: 0.13 }
+        ];
+        tendrilConfigs.forEach((tc) => {
+            const loop = new THREE.Mesh(new THREE.TorusGeometry(tc.r, 0.015, 6, 16, Math.PI * 1.45), darkChitinMat);
+            loop.position.set(tc.x, tc.y, tc.z);
+            loop.rotation.set(tc.rx, tc.ry, tc.rz);
+            headCluster.add(loop);
+        });
+
+        // Small glowing white pinpoint eyes nestled in the black head cluster
+        [
+            { x: -0.07, y: 0.24, z: 0.17 },
+            { x: 0.09, y: 0.26, z: 0.16 },
+            { x: 0.02, y: -0.28, z: 0.15 }
+        ].forEach((ep) => {
+            const eye = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 8), eyeMat);
+            eye.position.set(ep.x, ep.y, ep.z);
+            headCluster.add(eye);
+        });
+
+        group.add(headCluster);
+        this.locustHead = headCluster;
+
+        // 4. Wide Outstretched Mantis-Blade Arms (Pale Upper/Forearms + Long Sharp Black Blades)
+        this.locustLimbs = { leftArm: null, rightArm: null, leftLeg: null, rightLeg: null };
+
+        [-1, 1].forEach((side) => {
+            const shoulderPivot = new THREE.Group();
+            shoulderPivot.position.set(side * 0.34, 2.66, 0);
+
+            const shoulderJoint = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 10), bloodJointMat);
+            shoulderPivot.add(shoulderJoint);
+
+            // Upper arm angled outward & slightly down
+            const upperArm = createTaperedLimb(0.058, 0.048, 0.045, 0.92, paleFleshMat);
+            upperArm.position.set(side * 0.42, -0.18, 0.06);
+            upperArm.rotation.z = side * 1.18;
+            shoulderPivot.add(upperArm);
+
+            const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.062, 10, 10), darkChitinMat);
+            elbowJoint.position.set(side * 0.84, -0.36, 0.12);
+            shoulderPivot.add(elbowJoint);
+
+            // Forearm angled upward & outward
+            const foreArm = createTaperedLimb(0.044, 0.036, 0.03, 0.88, paleFleshMat);
+            foreArm.position.set(side * 1.24, -0.14, 0.18);
+            foreArm.rotation.z = -side * 1.06;
+            shoulderPivot.add(foreArm);
+
+            // Long razor-sharp black mantis scythe-blade extending from each wrist (matching Image 3)
+            const blade = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.98, 5), darkChitinMat);
+            blade.position.set(side * 1.98, 0.24, 0.24);
+            blade.rotation.z = -side * 1.16;
+            blade.castShadow = true;
+            shoulderPivot.add(blade);
+
+            group.add(shoulderPivot);
+            if (side === -1) this.locustLimbs.leftArm = shoulderPivot;
+            else this.locustLimbs.rightArm = shoulderPivot;
+        });
+
+        // 5. Splayed Pale Stilt Legs with Black Knees & Sharp Pointed Needle Feet
+        [-1, 1].forEach((side) => {
+            const hipPivot = new THREE.Group();
+            hipPivot.position.set(side * 0.24, 1.54, 0);
+
+            const thigh = createTaperedLimb(0.078, 0.062, 0.052, 0.78, paleFleshMat);
+            thigh.position.set(side * 0.22, -0.32, 0.04);
+            thigh.rotation.z = side * 0.56;
+            hipPivot.add(thigh);
+
+            const kneeJoint = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 10), darkChitinMat);
+            kneeJoint.position.set(side * 0.44, -0.64, 0.08);
+            hipPivot.add(kneeJoint);
+
+            const shin = createTaperedLimb(0.05, 0.038, 0.026, 0.56, paleFleshMat);
+            shin.position.set(side * 0.52, -0.9, 0.04);
+            shin.rotation.z = side * 0.28;
+            hipPivot.add(shin);
+
+            // Sharp black pointed stilt tip touching the supermarket tiles
+            const stiltTip = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.48, 6), darkChitinMat);
+            stiltTip.position.set(side * 0.62, -1.36, 0.02);
+            stiltTip.rotation.z = Math.PI + side * 0.22;
+            stiltTip.castShadow = true;
+            hipPivot.add(stiltTip);
+
+            group.add(hipPivot);
+            if (side === -1) this.locustLimbs.leftLeg = hipPivot;
+            else this.locustLimbs.rightLeg = hipPivot;
+        });
+
+        return group;
+    }
+
+    createRushFaceTexture() {
+        // High-contrast gritty monochrome dithered skull face (Screenshot 2026-12-04 10.13.06 AM.png)
+        return createTextTexture(512, 512, 'rgba(0,0,0,0)', (ctx, w, h) => {
+            ctx.clearRect(0, 0, w, h);
+
+            // Outer pitch-black shadow aura
+            ctx.fillStyle = '#030304';
+            ctx.beginPath();
+            ctx.ellipse(w / 2, h / 2, 215, 232, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Gritty grey cranium & cheek highlights with analog noise speckles
+            ctx.fillStyle = '#73767a';
+            ctx.beginPath();
+            ctx.ellipse(w / 2, h * 0.36, 172, 132, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Lower jaw arch
+            ctx.beginPath();
+            ctx.ellipse(w / 2, h * 0.66, 154, 138, 0, 0.15, Math.PI - 0.15);
+            ctx.lineWidth = 24;
+            ctx.strokeStyle = '#6b6e72';
+            ctx.stroke();
+
+            // Dithered analog noise erosion over the skull surface
+            for (let i = 0; i < 4200; i++) {
+                const nx = 45 + Math.random() * (w - 90);
+                const ny = 25 + Math.random() * (h - 50);
+                ctx.fillStyle = Math.random() > 0.48 ? '#040405' : '#85888c';
+                ctx.fillRect(nx, ny, 4, 4);
+            }
+
+            // Deep hollow black eye sockets with double-arched brow ridges (matching Image 1)
+            [-76, 76].forEach((ex, idx) => {
+                const cx = w / 2 + ex;
+                const cy = h * 0.36;
+
+                ctx.strokeStyle = '#040405';
+                ctx.lineWidth = 9;
+                ctx.beginPath();
+                ctx.ellipse(cx, cy - 16, 44, 62, idx === 0 ? -0.08 : 0.08, 0, Math.PI * 2);
+                ctx.stroke();
+
+                ctx.fillStyle = '#020203';
+                ctx.beginPath();
+                ctx.ellipse(cx, cy + 8, 34, 44, 0, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // Nasal cavity shadow
+            ctx.fillStyle = '#040405';
+            ctx.beginPath();
+            ctx.moveTo(w / 2, h * 0.43);
+            ctx.lineTo(w / 2 - 22, h * 0.51);
+            ctx.lineTo(w / 2 + 22, h * 0.51);
+            ctx.closePath();
+            ctx.fill();
+
+            // Pitch-black gaping mouth cavern
+            ctx.fillStyle = '#020203';
+            ctx.beginPath();
+            ctx.ellipse(w / 2, h * 0.68, 152, 118, 0, 0, Math.PI);
+            ctx.fill();
+
+            // Upper row of large blocky white-and-grey teeth (matching Image 1)
+            const upperCount = 13;
+            for (let t = 0; t < upperCount; t++) {
+                const frac = (t / (upperCount - 1)) * 2 - 1;
+                const tx = w / 2 + frac * 145;
+                const ty = h * 0.54 + Math.pow(frac, 2) * 34;
+                const tw = 16 - Math.abs(frac) * 5;
+                const th = 32 - Math.abs(frac) * 10;
+
+                ctx.fillStyle = '#9ca3af';
+                ctx.fillRect(tx - tw / 2, ty, tw, th * 0.45);
+                ctx.fillStyle = '#f8fafc';
+                ctx.fillRect(tx - tw / 2, ty + th * 0.4, tw, th * 0.6);
+            }
+
+            // Lower row of jagged white teeth along the bottom jaw curve
+            const lowerCount = 12;
+            for (let t = 0; t < lowerCount; t++) {
+                const frac = (t / (lowerCount - 1)) * 2 - 1;
+                const tx = w / 2 + frac * 126;
+                const ty = h * 0.85 - Math.pow(frac, 2) * 42;
+                const tw = 13 - Math.abs(frac) * 4;
+                const th = 22 - Math.abs(frac) * 7;
+
+                ctx.fillStyle = '#f1f5f9';
+                ctx.fillRect(tx - tw / 2, ty - th, tw, th);
+            }
+        });
+    }
+
+    createSeekMesh() {
+        // Sculpted Organic Pitch-Black Stalker Silhouette + Single Bloodshot Eye
+        const mesh = new THREE.Group();
+        const shadowMat = new THREE.MeshStandardMaterial({ color: 0x020203, roughness: 0.9, metalness: 0.1 });
+
+        const createOrganicLimb = (rTop, rMid, rBot, len) => {
+            const pts = [
+                new THREE.Vector2(rBot, -len / 2),
+                new THREE.Vector2(rMid * 0.92, -len * 0.2),
+                new THREE.Vector2(rMid, 0),
+                new THREE.Vector2(rMid * 1.08, len * 0.22),
+                new THREE.Vector2(rTop, len / 2)
+            ];
+            const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 12), shadowMat);
+            m.castShadow = true;
+            return m;
+        };
+
+        // Hunched organic torso & head silhouette
+        const torso = createOrganicLimb(0.28, 0.24, 0.16, 0.95);
+        torso.scale.set(1.15, 1.0, 0.78);
+        torso.position.set(0, 1.48, 0.06);
+        torso.rotation.x = 0.26;
+        mesh.add(torso);
+
+        const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.25, 2), shadowMat);
+        head.scale.set(0.9, 1.18, 0.95);
+        head.position.set(-0.03, 2.04, 0.18);
+        mesh.add(head);
+
+        // Single Giant Cyclops Eye: Blood-red socket ring + stark white sclera + black pupil
+        const redSocket = new THREE.Mesh(
+            new THREE.SphereGeometry(0.155, 18, 18),
+            new THREE.MeshBasicMaterial({ color: 0x6b0808 })
+        );
+        redSocket.scale.set(1.22, 0.82, 0.55);
+        redSocket.position.set(-0.03, 2.04, 0.36);
+        mesh.add(redSocket);
+
+        const sclera = new THREE.Mesh(
+            new THREE.SphereGeometry(0.105, 18, 18),
+            new THREE.MeshBasicMaterial({ color: 0xffffff })
+        );
+        sclera.scale.set(1.25, 0.78, 0.5);
+        sclera.position.set(-0.03, 2.04, 0.41);
+        mesh.add(sclera);
+
+        const pupil = new THREE.Mesh(
+            new THREE.SphereGeometry(0.052, 14, 14),
+            new THREE.MeshBasicMaterial({ color: 0x050505 })
+        );
+        pupil.position.set(-0.03, 2.04, 0.455);
+        mesh.add(pupil);
+
+        // Long crooked tapered arms hanging down past the knees
+        const limbs = { leftArm: null, rightArm: null, leftLeg: null, rightLeg: null };
+        [-1, 1].forEach((side) => {
+            const armPivot = new THREE.Group();
+            armPivot.position.set(side * 0.32, 1.76, 0.08);
+
+            const upperArm = createOrganicLimb(0.072, 0.058, 0.048, 0.62);
+            upperArm.position.set(side * 0.06, -0.28, 0.04);
+            upperArm.rotation.z = side * 0.16;
+            armPivot.add(upperArm);
+
+            const foreArm = createOrganicLimb(0.05, 0.04, 0.028, 0.66);
+            foreArm.position.set(side * 0.04, -0.82, 0.14);
+            foreArm.rotation.x = -0.28;
+            armPivot.add(foreArm);
+
+            const clawHand = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.24, 6), shadowMat);
+            clawHand.rotation.x = Math.PI;
+            clawHand.position.set(side * 0.03, -1.2, 0.22);
+            armPivot.add(clawHand);
+
+            mesh.add(armPivot);
+            if (side === -1) limbs.leftArm = armPivot;
+            else limbs.rightArm = armPivot;
+        });
+
+        // Bent organic stalker legs
+        [-1, 1].forEach((side) => {
+            const legPivot = new THREE.Group();
+            legPivot.position.set(side * 0.17, 1.05, 0);
+
+            const thigh = createOrganicLimb(0.085, 0.068, 0.055, 0.56);
+            thigh.position.set(side * 0.05, -0.24, 0.08);
+            thigh.rotation.x = -0.32;
+            legPivot.add(thigh);
+
+            const shin = createOrganicLimb(0.056, 0.044, 0.034, 0.58);
+            shin.position.set(side * 0.07, -0.72, -0.02);
+            shin.rotation.x = 0.24;
+            legPivot.add(shin);
+
+            const foot = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.28, 6), shadowMat);
+            foot.rotation.x = Math.PI / 2;
+            foot.position.set(side * 0.07, -1.0, 0.08);
+            legPivot.add(foot);
+
+            mesh.add(legPivot);
+            if (side === -1) limbs.leftLeg = legPivot;
+            else limbs.rightLeg = legPivot;
+        });
+
+        return { mesh, limbs };
+    }
+
+    triggerRoamingHazard() {
+        const isSeek = Math.random() > 0.5;
+        const centerZ = -(this.currentRoom - 1) * 10;
+        let mesh;
+        let limbs = null;
+
+        if (isSeek) {
+            this.audio.playSeekBangs();
+            this.flickerBoost = 4.2;
+            const seekBuilt = this.createSeekMesh();
+            mesh = seekBuilt.mesh;
+            limbs = seekBuilt.limbs;
+        } else {
+            this.audio.playRushWind(4.2);
+            this.flickerBoost = 4.0;
+            mesh = new THREE.Group();
+
+            // Gritty monochrome grinning skull sprite from Reference Image 1
+            const rushTex = this.createRushFaceTexture();
+            const faceMat = new THREE.SpriteMaterial({ map: rushTex, transparent: true });
+            const faceSprite = new THREE.Sprite(faceMat);
+            faceSprite.scale.set(1.75, 1.85, 1);
+            faceSprite.position.set(0, 1.55, 0.12);
+            mesh.add(faceSprite);
+
+            // Trailing dark smoke orbs behind Rush
+            for (let s = 0; s < 8; s++) {
+                const smoke = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.32 + Math.random() * 0.28, 10, 10),
+                    new THREE.MeshBasicMaterial({ color: 0x050507, transparent: true, opacity: 0.72 })
+                );
+                smoke.position.set(
+                    (Math.random() - 0.5) * 0.9,
+                    1.2 + Math.random() * 0.8,
+                    -0.25 - s * 0.28
+                );
+                mesh.add(smoke);
+            }
+        }
+
+        const startZ = centerZ - 4.5;
+        const endZ = centerZ + 4.5;
+        mesh.position.set(0, 0, startZ);
+        this.scene.add(mesh);
+
+        const banner = document.getElementById('warning-banner');
+        banner.textContent = isSeek
+            ? '3 LOUD BANGS! SEEK IS COMING — HIDE IN A WARDROBE (4s)!'
+            : 'LIGHTS FLICKERING! RUSH IS COMING — HIDE IN A WARDROBE!';
+        banner.classList.remove('hidden');
+
+        this.activeHazard = {
+            type: isSeek ? 'SEEK' : 'RUSH',
+            mesh,
+            limbs,
+            startZ,
+            endZ,
+            timer: 4.0,
+            duration: 4.0,
+            hitChecked: false
+        };
+    }
+
+    /**
+     * ========================================================================
+     * INTERACTION, PIN KEYPAD & SANITY MECHANICS
+     * ========================================================================
+     */
+    registerInteractable(mesh, actionText, objectText, callback) {
+        mesh.userData.interactable = { actionText, objectText, callback };
+        this.interactables.push(mesh);
+    }
+
+    openPinModal(targetConfig) {
+        this.activeModalTarget = targetConfig;
+        this.currentPinInput = '';
+        document.getElementById('modal-title').textContent = targetConfig.title;
+        document.getElementById('modal-subtitle').textContent = targetConfig.subtitle;
+        document.getElementById('pin-display').textContent = '_ _ _ _';
+        document.getElementById('pin-feedback').textContent = '';
+        document.getElementById('keypad-modal').classList.remove('hidden');
+        this.setGameState('MODAL');
+    }
+
+    handlePinDigit(digit) {
+        if (this.currentPinInput.length >= 4) return;
+        this.audio.playBeep(750 + parseInt(digit) * 45, 0.06, 'sine');
+        this.currentPinInput += digit;
+        this.renderPinDisplay();
+    }
+
+    renderPinDisplay() {
+        const padded = this.currentPinInput.padEnd(4, '_').split('').join(' ');
+        document.getElementById('pin-display').textContent = padded;
+    }
+
+    submitPin() {
+        if (!this.activeModalTarget || this.currentPinInput.length < 4) return;
+        const target = this.activeModalTarget;
+
+        // Sanity Mechanic: Entering a PIN on a computer drains Sanity by 20%
+        if (target.type === 'COMPUTER') {
+            this.drainSanity(20, 'Terminal neural feedback drained your sanity.');
+            if (this.state === 'GAMEOVER') {
+                document.getElementById('keypad-modal').classList.add('hidden');
+                return;
+            }
+        }
+
+        if (this.currentPinInput === target.expectedPin) {
+            this.audio.playBeep(1100, 0.22, 'triangle');
+            document.getElementById('keypad-modal').classList.add('hidden');
+            this.setGameState('PLAYING');
+
+            if (target.type === 'COMPUTER') {
+                this.computerUnlocked[target.roomIdx] = true;
+                if (target.roomIdx === 4 && target.expectedPin === '0000') {
+                    this.spawnLocustFinale();
+                } else {
+                    this.showDialogue('Access Granted', `PIN ${target.expectedPin} accepted! The room's steel safe is now unlocked.`);
+                }
+            } else if (target.type === 'SAFE') {
+                this.roomSolved[target.roomIdx] = true;
+                if (this.safes[target.roomIdx]) {
+                    this.safes[target.roomIdx].targetAngle = -Math.PI * 0.62;
+                    if (this.safes[target.roomIdx].keyMesh) {
+                        this.safes[target.roomIdx].keyMesh.visible = false;
+                    }
+                }
+                if (!this.inventory.includes(target.keyReward)) {
+                    this.inventory.push(target.keyReward);
+                }
+                this.knobs += 20;
+                this.audio.playKeyJingle();
+                this.updateHUD();
+                this.showDialogue('Safe Opened', `The safe door swung open! You retrieved the ${target.keyReward} (+20 Knobs).`);
+            }
+        } else {
+            this.audio.playBeep(140, 0.28, 'sawtooth');
+            document.getElementById('pin-feedback').textContent = 'INCORRECT PIN';
+            this.currentPinInput = '';
+            this.renderPinDisplay();
+        }
+    }
+
+    drainSanity(amount, gameOverReason) {
+        this.sanity = Math.max(0, this.sanity - amount);
+        this.updateHUD();
+        if (this.sanity <= 0) {
+            this.triggerGameOver(gameOverReason || 'Your sanity hit 0%.');
+        }
+    }
+
+    enterWardrobe(exitX, exitZ, wardObj = null) {
+        if (this.state === 'HIDING') return;
+        this.audio.playDoorCreak();
+        this.wardrobeExitPos = new THREE.Vector3(exitX, 1.65, exitZ);
+        this.activeWardrobe = wardObj;
+        if (wardObj) {
+            wardObj.targetOpen = 1.35;
+            setTimeout(() => {
+                if (this.state === 'HIDING' && this.activeWardrobe === wardObj) {
+                    wardObj.targetOpen = 0.06;
+                }
+            }, 340);
+        }
+        this.setGameState('HIDING');
+        document.getElementById('wardrobe-overlay').classList.remove('hidden');
+        document.getElementById('interact-prompt').classList.add('hidden');
+    }
+
+    exitWardrobe() {
+        if (this.state !== 'HIDING') return;
+        this.audio.playDoorCreak();
+        if (this.activeWardrobe) {
+            const w = this.activeWardrobe;
+            w.targetOpen = 1.35;
+            setTimeout(() => { w.targetOpen = 0; }, 420);
+            this.activeWardrobe = null;
+        }
+        if (this.wardrobeExitPos) {
+            this.playerPos.copy(this.wardrobeExitPos);
+        }
+        document.getElementById('wardrobe-overlay').classList.add('hidden');
+        this.setGameState('PLAYING');
+    }
+
+    triggerJumpscare(labelText, isFatalRestart = false, onComplete = null) {
+        this.audio.playScreech(1.15);
+        const overlay = document.getElementById('jumpscare-overlay');
+        const face = document.getElementById('jumpscare-face');
+        const text = document.getElementById('jumpscare-text');
+
+        if (labelText.includes('RUSH')) {
+            // Rush dithered monochrome grinning skull jumpscare (Image 1)
+            face.innerHTML = `
+                <svg width="260" height="260" viewBox="0 0 240 240" class="mx-auto">
+                    <ellipse cx="120" cy="120" rx="102" ry="110" fill="#050507"/>
+                    <ellipse cx="120" cy="86" rx="80" ry="62" fill="#73767a"/>
+                    <ellipse cx="84" cy="86" rx="20" ry="26" fill="#020203" stroke="#050507" stroke-width="5"/>
+                    <ellipse cx="156" cy="86" rx="20" ry="26" fill="#020203" stroke="#050507" stroke-width="5"/>
+                    <path d="M 48 132 Q 120 225 192 132 Z" fill="#020203" stroke="#6b6e72" stroke-width="10"/>
+                    <path d="M 56 134 L 184 134 L 176 152 L 64 152 Z" fill="#f8fafc" stroke="#050507" stroke-width="3" stroke-dasharray="10 4"/>
+                    <path d="M 70 186 Q 120 212 170 186" stroke="#f8fafc" stroke-width="12" stroke-dasharray="8 5" fill="none"/>
+                </svg>
+            `;
+        } else if (labelText.includes('LOCUST')) {
+            // The Locust pale chest & tendril-head jumpscare (Image 3)
+            face.innerHTML = `
+                <svg width="260" height="260" viewBox="0 0 240 240" class="mx-auto">
+                    <path d="M 95 65 Q 120 25 145 65 L 138 125 L 102 125 Z" fill="#09090b" stroke="#27272a" stroke-width="4"/>
+                    <circle cx="88" cy="70" r="18" fill="none" stroke="#09090b" stroke-width="5"/>
+                    <circle cx="152" cy="75" r="20" fill="none" stroke="#09090b" stroke-width="5"/>
+                    <circle cx="108" cy="54" r="4" fill="#ffffff"/>
+                    <circle cx="134" cy="52" r="4" fill="#ffffff"/>
+                    <path d="M 75 135 L 165 135 L 145 210 L 95 210 Z" fill="#b8aea8"/>
+                    <line x1="120" y1="135" x2="120" y2="210" stroke="#2b1214" stroke-width="6"/>
+                </svg>
+            `;
+        } else {
+            // Seek hunched black silhouette + single blood-red ringed eye jumpscare (Image 2)
+            face.innerHTML = `
+                <svg width="260" height="260" viewBox="0 0 240 240" class="mx-auto">
+                    <path d="M 72 220 L 82 95 Q 120 42 158 95 L 168 220 Z" fill="#030304"/>
+                    <ellipse cx="120" cy="108" rx="46" ry="30" fill="#7f0909"/>
+                    <ellipse cx="120" cy="108" rx="32" ry="20" fill="#ffffff"/>
+                    <circle cx="120" cy="108" r="13" fill="#050505"/>
+                </svg>
+            `;
+        }
+        text.textContent = labelText;
+        overlay.classList.remove('hidden');
+
+        setTimeout(() => {
+            overlay.classList.add('hidden');
+            if (isFatalRestart && onComplete) {
+                onComplete();
+            } else {
+                this.lastKiller = labelText.includes('SEEK') ? 'SEEK' : 'RUSH';
+                this.drainSanity(20, `You were caught by ${labelText.includes('SEEK') ? 'Seek' : 'Rush'}.`);
+            }
+        }, 1250);
+    }
+
+    triggerGameOver(reason) {
+        this.setGameState('GAMEOVER');
+        document.getElementById('gameover-reason').textContent = reason;
+        const tips = {
+            SEEK: '"You died to Seek. Listen for 3 loud bangs and hide inside a slatted Wooden Wardrobe within 4 seconds!"',
+            RUSH: '"You died to Rush. When the lights flicker violently and wind roars, get inside a Wooden Wardrobe immediately!"',
+            LOCUST: '"You died to The Locust. As soon as you enter 0000 in Room 4, sprint and leap out the right-hand window!"',
+            SANITY: '"Your sanity hit 0%. Each computer terminal drains 20% Sanity—avoid getting caught by roaming entities!"'
+        };
+        document.getElementById('guiding-tip').textContent = tips[this.lastKiller] || tips.SANITY;
+        document.getElementById('gameover-screen').classList.remove('hidden');
+        document.getElementById('hud').classList.add('hidden');
+        if (document.pointerLockElement) document.exitPointerLock();
+    }
+
+    triggerWin() {
+        this.setGameState('WIN');
+        document.getElementById('win-sanity').textContent = `${this.sanity}%`;
+        document.getElementById('win-screen').classList.remove('hidden');
+        document.getElementById('hud').classList.add('hidden');
+        if (document.pointerLockElement) document.exitPointerLock();
+    }
+
+    setGameState(newState) {
+        this.state = newState;
+        if (newState === 'PLAYING') {
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('gameover-screen').classList.add('hidden');
+            document.getElementById('win-screen').classList.add('hidden');
+            document.getElementById('hud').classList.remove('hidden');
+        } else if (newState === 'MODAL') {
+            if (document.pointerLockElement) document.exitPointerLock();
+        }
+    }
+
+    showDialogue(speaker, text) {
+        const box = document.getElementById('dialogue-box');
+        document.getElementById('dialogue-speaker').textContent = speaker;
+        document.getElementById('dialogue-text').textContent = text;
+        box.classList.remove('hidden');
+        clearTimeout(this.dialogueTimeout);
+        this.dialogueTimeout = setTimeout(() => {
+            box.classList.add('hidden');
+        }, 5500);
+    }
+
+    updateHUD() {
+        const sanityVal = document.getElementById('sanity-value');
+        const sanityBar = document.getElementById('sanity-bar');
+        const playerListSanity = document.getElementById('playerlist-sanity');
+        sanityVal.textContent = `${this.sanity}%`;
+        if (playerListSanity) playerListSanity.textContent = `${this.sanity}%`;
+        sanityBar.style.width = `${this.sanity}%`;
+
+        const knobsEl = document.getElementById('knobs-value');
+        if (knobsEl) knobsEl.textContent = this.knobs;
+
+        if (this.sanity > 50) {
+            sanityVal.className = 'mono-tech text-xs font-bold text-emerald-400';
+            if (playerListSanity) playerListSanity.className = 'mono-tech text-emerald-400';
+            sanityBar.className = 'h-full bg-emerald-500 transition-all duration-300';
+        } else if (this.sanity > 20) {
+            sanityVal.className = 'mono-tech text-xs font-bold text-amber-400';
+            if (playerListSanity) playerListSanity.className = 'mono-tech text-amber-400';
+            sanityBar.className = 'h-full bg-amber-500 transition-all duration-300';
+        } else {
+            sanityVal.className = 'mono-tech text-xs font-bold text-red-500 animate-pulse';
+            if (playerListSanity) playerListSanity.className = 'mono-tech text-red-500 animate-pulse';
+            sanityBar.className = 'h-full bg-red-600 transition-all duration-300';
+        }
+
+        // Room title & objective (Roblox DOORS Door Numbers 0017 - 0020)
+        const roomNames = {
+            1: 'DOOR 0017',
+            2: 'DOOR 0018',
+            3: 'DOOR 0019',
+            4: 'DOOR 0020 — FINALE',
+            5: 'OUTSIDE — NIGHT STREET'
+        };
+        const objectives = {
+            1: 'Read the riddle notes, enter PIN on working PC, open safe for Room 1 Key.',
+            2: 'Solve the math notes, unlock the safe, and escape through Door 0018.',
+            3: 'Find the safe code (do not bother the child 3 times) and unlock Door 0019.',
+            4: this.locustSpawned ? 'RUN! Jump through the glowing window on the right!' : 'Enter PIN 0000 on the computer terminal.',
+            5: 'Sprint down the street and board the "Island Bay 1" bus!'
+        };
+        document.getElementById('room-title').textContent = roomNames[this.currentRoom] || 'DOOR 0017';
+        document.getElementById('objective-text').textContent = objectives[this.currentRoom] || '';
+
+        // Roblox Backpack Hotbar Key Slots ([2], [3], [4]...)
+        const invList = document.getElementById('inventory-list');
+        if (this.inventory.length === 0) {
+            invList.innerHTML = '';
+        } else {
+            invList.innerHTML = this.inventory
+                .map((item, idx) => `
+                    <div class="rbx-glass w-14 h-14 rounded-xl p-1.5 flex flex-col justify-between items-center border-amber-400/60">
+                        <span class="self-start text-[10px] font-bold text-gray-400 leading-none">${idx + 2}</span>
+                        <span class="text-lg leading-none">🔑</span>
+                        <span class="text-[8px] font-bold text-amber-300 truncate w-full text-center">${item.replace(' Door Key', '')}</span>
+                    </div>
+                `)
+                .join('');
+        }
+    }
+
+    /**
+     * ========================================================================
+     * INPUT & UI EVENT LISTENERS
+     * ========================================================================
+     */
+    bindEvents() {
+        // Start & Restart buttons
+        document.getElementById('start-btn').addEventListener('click', () => {
+            this.audio.init();
+            this.resetGame();
+            this.setGameState('PLAYING');
+            this.requestPointerLockSafe();
+            this.animate();
+        });
+
+        document.getElementById('retry-btn').addEventListener('click', () => {
+            this.audio.init();
+            this.resetGame();
+            this.setGameState('PLAYING');
+            this.requestPointerLockSafe();
+        });
+
+        document.getElementById('play-again-btn').addEventListener('click', () => {
+            this.audio.init();
+            this.resetGame();
+            this.setGameState('PLAYING');
+            this.requestPointerLockSafe();
+        });
+
+        // Keyboard controls
+        window.addEventListener('keydown', (e) => {
+            this.keys[e.code] = true;
+
+            if (this.state === 'MODAL') {
+                if (e.key >= '0' && e.key <= '9') this.handlePinDigit(e.key);
+                if (e.key === 'Backspace') {
+                    this.currentPinInput = this.currentPinInput.slice(0, -1);
+                    this.renderPinDisplay();
+                }
+                if (e.key === 'Enter') this.submitPin();
+                if (e.key === 'Escape') this.closeAllModals();
+                return;
+            }
+
+            if (e.code === 'KeyF') {
+                this.flashlightOn = !this.flashlightOn;
+                if (this.flashlight) {
+                    this.flashlight.intensity = this.flashlightOn ? 8.5 : 0;
+                }
+                this.audio.playFlashlightClick();
+            }
+
+            if (e.code === 'KeyE') {
+                if (this.state === 'HIDING') {
+                    this.exitWardrobe();
+                } else if (this.state === 'PLAYING') {
+                    this.triggerRaycastInteract();
+                }
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            this.keys[e.code] = false;
+        });
+
+        // Mouse look (Pointer Lock + fallback drag look)
+        let isDragging = false;
+        document.addEventListener('mousemove', (e) => {
+            if (this.state !== 'PLAYING') return;
+            if (document.pointerLockElement === this.renderer.domElement || isDragging) {
+                this.yaw -= e.movementX * 0.0024;
+                this.pitch -= e.movementY * 0.0024;
+                this.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, this.pitch));
+            }
+        });
+
+        this.renderer.domElement.addEventListener('mousedown', (e) => {
+            if (this.state === 'HIDING') {
+                this.exitWardrobe();
+                return;
+            }
+            if (this.state !== 'PLAYING') return;
+            isDragging = true;
+            this.requestPointerLockSafe();
+            if (e.button === 0) {
+                this.triggerRaycastInteract();
+            }
+        });
+
+        window.addEventListener('mouseup', () => { isDragging = false; });
+
+        // Touch look & mobile buttons
+        let lastTouchX = 0, lastTouchY = 0;
+        this.renderer.domElement.addEventListener('touchstart', (e) => {
+            if (this.state === 'HIDING') {
+                this.exitWardrobe();
+                return;
+            }
+            if (e.touches.length > 0) {
+                lastTouchX = e.touches[0].clientX;
+                lastTouchY = e.touches[0].clientY;
+            }
+        }, { passive: true });
+
+        this.renderer.domElement.addEventListener('touchmove', (e) => {
+            if (this.state !== 'PLAYING' || e.touches.length === 0) return;
+            const dx = e.touches[0].clientX - lastTouchX;
+            const dy = e.touches[0].clientY - lastTouchY;
+            lastTouchX = e.touches[0].clientX;
+            lastTouchY = e.touches[0].clientY;
+            this.yaw -= dx * 0.005;
+            this.pitch -= dy * 0.005;
+            this.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, this.pitch));
+        }, { passive: true });
+
+        // Mobile button bindings
+        const bindHoldBtn = (id, keyCode) => {
+            const el = document.getElementById(id);
+            el.addEventListener('touchstart', (e) => { e.preventDefault(); this.keys[keyCode] = true; });
+            el.addEventListener('touchend', (e) => { e.preventDefault(); this.keys[keyCode] = false; });
+        };
+        bindHoldBtn('btn-w', 'KeyW');
+        bindHoldBtn('btn-a', 'KeyA');
+        bindHoldBtn('btn-s', 'KeyS');
+        bindHoldBtn('btn-d', 'KeyD');
+        document.getElementById('btn-interact-mobile').addEventListener('click', () => {
+            if (this.state === 'HIDING') this.exitWardrobe();
+            else if (this.state === 'PLAYING') this.triggerRaycastInteract();
+        });
+
+        // Keypad UI buttons
+        document.querySelectorAll('.keypad-btn').forEach((btn) => {
+            btn.addEventListener('click', () => this.handlePinDigit(btn.dataset.key));
+        });
+        document.getElementById('keypad-clear').addEventListener('click', () => {
+            this.currentPinInput = '';
+            this.renderPinDisplay();
+        });
+        document.getElementById('keypad-enter').addEventListener('click', () => this.submitPin());
+        document.getElementById('modal-close').addEventListener('click', () => this.closeAllModals());
+        document.getElementById('note-close').addEventListener('click', () => this.closeAllModals());
+    }
+
+    requestPointerLockSafe() {
+        try {
+            if (this.renderer.domElement.requestPointerLock) {
+                this.renderer.domElement.requestPointerLock();
+            }
+        } catch (err) {
+            // Fallback drag look remains active
+        }
+    }
+
+    closeAllModals() {
+        document.getElementById('keypad-modal').classList.add('hidden');
+        document.getElementById('note-modal').classList.add('hidden');
+        this.setGameState('PLAYING');
+    }
+
+    triggerRaycastInteract() {
+        this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
+        const hits = this.raycaster.intersectObjects(this.interactables, true);
+        if (hits.length > 0) {
+            let obj = hits[0].object;
+            while (obj && !obj.userData.interactable) obj = obj.parent;
+            if (obj && obj.userData.interactable) {
+                obj.userData.interactable.callback();
+            }
+        }
+    }
+
+    /**
+     * ========================================================================
+     * MAIN SIMULATION & RENDER LOOP
+     * ========================================================================
+     */
+    animate() {
+        requestAnimationFrame(this.animate);
+        const dt = Math.min(this.clock.getDelta(), 0.1);
+        const elapsed = this.clock.getElapsedTime();
+
+        // Smooth door & handle opening animations
+        Object.values(this.doors).forEach((d) => {
+            d.pivot.rotation.y += (d.targetAngle - d.pivot.rotation.y) * Math.min(1, dt * 5.5);
+            if (d.handlePivot) {
+                d.handlePivot.rotation.z += (d.handleAngle - d.handlePivot.rotation.z) * Math.min(1, dt * 14);
+            }
+        });
+
+        // Smooth steel safe door swing animations
+        Object.values(this.safes).forEach((s) => {
+            if (s.doorPivot) {
+                s.doorPivot.rotation.y += (s.targetAngle - s.doorPivot.rotation.y) * Math.min(1, dt * 6);
+            }
+        });
+
+        // Smooth slatted wardrobe double-door animations
+        this.wardrobes.forEach((w) => {
+            w.leftDoorPivot.rotation.y += (w.targetOpen - w.leftDoorPivot.rotation.y) * Math.min(1, dt * 10);
+            w.rightDoorPivot.rotation.y += (-w.targetOpen - w.rightDoorPivot.rotation.y) * Math.min(1, dt * 10);
+        });
+
+        // Flickering fluorescent lights
+        this.lights.forEach((l) => {
+            const chaos = this.flickerBoost > 0 ? 0.95 : 0.22;
+            const noise = Math.sin(elapsed * 32 + l.phase) * Math.cos(elapsed * 49 + l.phase);
+            const isOut = noise > (this.flickerBoost > 0 ? 0.15 : 0.42);
+            l.light.intensity = Math.max(0.05, l.baseIntensity * (1 - chaos * (isOut ? 0.96 : 0)));
+            l.mesh.material.color.setHex(isOut ? 0x1e293b : 0xcbd5e1);
+        });
+        if (this.flickerBoost > 0) this.flickerBoost = Math.max(0, this.flickerBoost - dt);
+
+        // Floating dust motes drifting slowly through flashlight beam
+        if (this.dustParticles) {
+            this.dustParticles.position.y = Math.sin(elapsed * 0.4) * 0.08;
+            this.dustParticles.position.x = Math.cos(elapsed * 0.3) * 0.06;
+        }
+
+        // Dynamic heartbeat & panic vignette when danger is near or sanity is low
+        const vignette = document.getElementById('vignette-overlay');
+        const inDanger = Boolean(this.activeHazard) || this.locustSpawned || this.sanity <= 40;
+        if (inDanger && (this.state === 'PLAYING' || this.state === 'HIDING')) {
+            vignette.classList.add('panic-vignette');
+            this.audio.heartbeatTimer -= dt;
+            if (this.audio.heartbeatTimer <= 0) {
+                this.audio.heartbeatTimer = this.locustSpawned || this.activeHazard ? 0.62 : 0.95;
+                this.audio.playHeartbeat(this.locustSpawned || this.activeHazard ? 1.1 : 0.65);
+            }
+        } else {
+            vignette.classList.remove('panic-vignette');
+        }
+
+        if (this.state === 'PLAYING') {
+            this.updatePlayerMovement(dt);
+            this.updateRaycastPrompt();
+            this.updateHazardsAndMonsters(dt);
+            this.updateFinalEscape(dt);
+            this.updateGuidingLight(dt, elapsed);
+        } else if (this.state === 'HIDING') {
+            // Looking through blue storage cupboard slits
+            this.camera.position.set(-4.0, 1.65, this.wardrobeExitPos ? this.wardrobeExitPos.z : 0);
+            this.camera.rotation.set(0, -Math.PI / 2, 0);
+            this.updateHazardsAndMonsters(dt);
+        }
+
+        // Camera shake effect during loud bangs, Rush wind, or Locust chase
+        if (this.screenShake > 0) {
+            this.camera.position.x += (Math.random() - 0.5) * this.screenShake;
+            this.camera.position.y += (Math.random() - 0.5) * this.screenShake;
+            this.screenShake = Math.max(0, this.screenShake - dt * 0.35);
+        }
+
+        this.renderer.render(this.scene, this.camera);
+    }
+
+    updatePlayerMovement(dt) {
+        // Wake-up stand animation at start of Room 17
+        if (this.wakeUpProgress < 1) {
+            this.wakeUpProgress = Math.min(1, this.wakeUpProgress + dt * 0.9);
+            this.playerPos.y = 0.45 + this.wakeUpProgress * 1.2;
+        }
+
+        // Arrow key camera look support
+        const lookSpeed = 2.1;
+        if (this.keys['ArrowLeft']) this.yaw += lookSpeed * dt;
+        if (this.keys['ArrowRight']) this.yaw -= lookSpeed * dt;
+        if (this.keys['ArrowUp']) this.pitch = Math.min(Math.PI / 2.2, this.pitch + lookSpeed * 0.7 * dt);
+        if (this.keys['ArrowDown']) this.pitch = Math.max(-Math.PI / 2.2, this.pitch - lookSpeed * 0.7 * dt);
+
+        this.camera.rotation.y = this.yaw;
+        this.camera.rotation.x = this.pitch;
+
+        // Smooth velocity-based WASD movement with inertia
+        const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+        const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+        const move = new THREE.Vector3();
+
+        if (this.keys['KeyW']) move.add(forward);
+        if (this.keys['KeyS']) move.sub(forward);
+        if (this.keys['KeyD']) move.add(right);
+        if (this.keys['KeyA']) move.sub(right);
+
+        // Subtle realistic head-tilt roll when strafing & natural breathing sway
+        const strafeDir = (this.keys['KeyA'] ? 1 : 0) - (this.keys['KeyD'] ? 1 : 0);
+        const targetRoll = strafeDir * 0.022;
+        this.roll += (targetRoll - this.roll) * Math.min(1, dt * 8);
+        this.camera.rotation.z = this.roll;
+
+        const isMoving = move.lengthSq() > 0;
+        const wantsSprint = isMoving && (this.keys['ShiftLeft'] || this.keys['ShiftRight']) && !this.isExhausted;
+
+        if (wantsSprint) {
+            this.stamina = Math.max(0, this.stamina - 28 * dt);
+            if (this.stamina <= 0) this.isExhausted = true;
+        } else {
+            this.stamina = Math.min(100, this.stamina + (isMoving ? 14 : 22) * dt);
+            if (this.stamina >= 30) this.isExhausted = false;
+        }
+
+        const targetSpeed = isMoving ? (wantsSprint ? 6.4 : 3.9) : 0;
+        const targetVel = isMoving ? move.normalize().multiplyScalar(targetSpeed) : new THREE.Vector3();
+        this.velocity.lerp(targetVel, Math.min(1, dt * 11));
+
+        const targetFov = wantsSprint ? 80 : 72;
+        this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 8);
+        this.camera.updateProjectionMatrix();
+
+        if (this.velocity.lengthSq() > 0.002) {
+            const nextX = this.playerPos.x + this.velocity.x * dt;
+            const nextZ = this.playerPos.z + this.velocity.z * dt;
+
+            if (!this.checkCollision(nextX, this.playerPos.z)) this.playerPos.x = nextX;
+            if (!this.checkCollision(this.playerPos.x, nextZ)) this.playerPos.z = nextZ;
+
+            // Footstep sound & head bob
+            const spd = this.velocity.length();
+            this.stepTimer += dt * spd * 2.2;
+            this.camera.position.y = this.playerPos.y + Math.sin(this.stepTimer) * 0.055;
+            if (this.stepTimer > Math.PI) {
+                this.stepTimer = 0;
+                this.audio.playFootstep();
+            }
+        } else {
+            this.camera.position.y = this.playerPos.y + Math.sin(this.clock.getElapsedTime() * 1.8) * 0.015;
+        }
+
+        // Update Stamina HUD bar
+        const stamBar = document.getElementById('stamina-bar');
+        const stamVal = document.getElementById('stamina-value');
+        if (stamBar && stamVal) {
+            stamBar.style.width = `${Math.round(this.stamina)}%`;
+            stamVal.textContent = `${Math.round(this.stamina)}%`;
+            stamBar.className = this.isExhausted
+                ? 'h-full bg-red-500 transition-all duration-100'
+                : 'h-full bg-sky-400 transition-all duration-100';
+        }
+
+        this.camera.position.x = this.playerPos.x;
+        this.camera.position.z = this.playerPos.z;
+
+        // Track current room based on player Z coordinate
+        if (this.currentRoom < 5) {
+            let detectedRoom = 1;
+            if (this.playerPos.z < -25) detectedRoom = 4;
+            else if (this.playerPos.z < -15) detectedRoom = 3;
+            else if (this.playerPos.z < -5) detectedRoom = 2;
+
+            if (detectedRoom !== this.currentRoom) {
+                this.currentRoom = detectedRoom;
+                this.updateHUD();
+            }
+        }
+    }
+
+    checkCollision(x, z) {
+        for (let i = 0; i < this.colliders.length; i++) {
+            const c = this.colliders[i];
+            if (c.active === false) continue;
+            if (x > c.minX && x < c.maxX && z > c.minZ && z < c.maxZ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    updateRaycastPrompt() {
+        this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
+        const hits = this.raycaster.intersectObjects(this.interactables, true);
+        const promptEl = document.getElementById('interact-prompt');
+        const actionEl = document.getElementById('interact-action');
+        const objectEl = document.getElementById('interact-object');
+        const crosshair = document.getElementById('crosshair');
+
+        let info = null;
+        if (hits.length > 0) {
+            let obj = hits[0].object;
+            while (obj && !obj.userData.interactable) obj = obj.parent;
+            if (obj && obj.userData.interactable) info = obj.userData.interactable;
+        }
+
+        if (info) {
+            actionEl.textContent = info.actionText;
+            objectEl.textContent = info.objectText;
+            promptEl.classList.remove('hidden');
+            crosshair.classList.add('scale-150', 'bg-amber-400');
+        } else {
+            promptEl.classList.add('hidden');
+            crosshair.classList.remove('scale-150', 'bg-amber-400');
+        }
+    }
+
+    updateGuidingLight(dt, elapsed) {
+        if (!this.guidingLight) return;
+        this.guidingHintTimer -= dt;
+        const centerZ = -(this.currentRoom - 1) * 10;
+
+        // Point Guiding Light toward the current key objective or nearest cupboard during danger
+        if (this.activeHazard && this.currentRoom <= 3) {
+            this.guidingLight.position.set(-3.6, 1.4, centerZ + 2.8);
+            this.guidingLight.intensity = 2.8 + Math.sin(elapsed * 10) * 0.8;
+        } else if (this.guidingHintTimer <= 0 && this.currentRoom <= 4) {
+            if (this.guidingHintTimer > -0.1) this.audio.playGuidingLightChime();
+            if (this.currentRoom <= 3 && !this.computerUnlocked[this.currentRoom]) {
+                this.guidingLight.position.set(-1.35, 1.35, centerZ - 0.62);
+            } else if (this.currentRoom <= 3 && !this.roomSolved[this.currentRoom]) {
+                this.guidingLight.position.set(3.4, 1.1, centerZ - 3.6);
+            } else if (this.currentRoom <= 3) {
+                this.guidingLight.position.set(0, 1.5, centerZ - 4.6);
+            } else if (this.currentRoom === 4) {
+                this.guidingLight.position.set(this.locustSpawned ? 4.2 : -1.9, 1.5, centerZ);
+            }
+            this.guidingLight.intensity = 2.2 + Math.sin(elapsed * 5) * 0.6;
+        } else {
+            this.guidingLight.intensity = Math.max(0, this.guidingLight.intensity - dt * 2);
+        }
+    }
+
+    updateHazardsAndMonsters(dt) {
+        // Periodic roaming monster scheduler in Rooms 1-3
+        if (this.currentRoom <= 3 && !this.activeHazard) {
+            this.roamCooldown -= dt;
+            if (this.roamCooldown <= 0) {
+                this.roamCooldown = 18 + Math.random() * 10;
+                this.triggerRoamingHazard();
+            }
+        }
+
+        // Active Seek or Rush passing through
+        if (this.activeHazard) {
+            const h = this.activeHazard;
+            const t = this.clock.getElapsedTime();
+            h.timer -= dt;
+            const progress = 1 - Math.max(0, h.timer / h.duration);
+            h.mesh.position.z = h.startZ + (h.endZ - h.startZ) * progress;
+            this.screenShake = Math.max(this.screenShake, 0.045);
+
+            // Animate Seek's hunched stalker stride or Rush's skull jitter
+            if (h.type === 'SEEK' && h.limbs) {
+                const stride = Math.sin(t * 14);
+                if (h.limbs.leftLeg) h.limbs.leftLeg.rotation.x = stride * 0.55;
+                if (h.limbs.rightLeg) h.limbs.rightLeg.rotation.x = -stride * 0.55;
+                if (h.limbs.leftArm) h.limbs.leftArm.rotation.x = -stride * 0.45;
+                if (h.limbs.rightArm) h.limbs.rightArm.rotation.x = stride * 0.45;
+                h.mesh.position.y = Math.abs(Math.cos(t * 14)) * 0.07;
+            } else if (h.type === 'RUSH') {
+                h.mesh.position.x = Math.sin(t * 36) * 0.14;
+                h.mesh.position.y = Math.cos(t * 28) * 0.08;
+            }
+
+            // Check if monster passes the player while unhidden
+            if (!h.hitChecked && progress >= 0.55) {
+                h.hitChecked = true;
+                if (this.state !== 'HIDING') {
+                    this.triggerJumpscare(h.type === 'SEEK' ? 'SEEK FOUND YOU!' : 'RUSH CAUGHT YOU!');
+                }
+            }
+
+            if (h.timer <= 0) {
+                this.scene.remove(h.mesh);
+                this.activeHazard = null;
+                document.getElementById('warning-banner').classList.add('hidden');
+            }
+        }
+
+        // Room 4 Finale: The Locust chasing player toward the window
+        if (this.locustSpawned && this.locustMesh && this.currentRoom === 4) {
+            const t = this.clock.getElapsedTime();
+            this.screenShake = Math.max(this.screenShake, 0.065);
+            if (this.locustHead) {
+                this.locustHead.rotation.z = -0.14 + Math.sin(t * 26) * 0.22;
+            }
+            // Natural articulated stilt-leg stride & wide mantis-blade swing animation
+            if (this.locustLimbs) {
+                const stride = Math.sin(t * 11);
+                if (this.locustLimbs.leftLeg) this.locustLimbs.leftLeg.rotation.x = stride * 0.55;
+                if (this.locustLimbs.rightLeg) this.locustLimbs.rightLeg.rotation.x = -stride * 0.55;
+                if (this.locustLimbs.leftArm) this.locustLimbs.leftArm.rotation.y = stride * 0.35;
+                if (this.locustLimbs.rightArm) this.locustLimbs.rightArm.rotation.y = stride * 0.35;
+                this.locustMesh.position.y = Math.abs(Math.cos(t * 11)) * 0.08;
+            }
+            const toPlayer = new THREE.Vector3().subVectors(this.playerPos, this.locustPos);
+            toPlayer.y = 0;
+            const dist = toPlayer.length();
+            if (dist > 0.95) {
+                toPlayer.normalize();
+                this.locustPos.addScaledVector(toPlayer, 2.85 * dt);
+                this.locustMesh.position.x = this.locustPos.x;
+                this.locustMesh.position.z = this.locustPos.z;
+                this.locustMesh.lookAt(this.playerPos.x, 0, this.playerPos.z);
+            } else {
+                this.locustSpawned = false;
+                this.triggerJumpscare('THE LOCUST CAUGHT YOU!', true, () => {
+                    this.triggerGameOver('The Locust caught you before you reached the window.');
+                });
+            }
+        }
+    }
+
+    updateFinalEscape(dt) {
+        if (this.currentRoom !== 5) return;
+
+        this.escapeTimer = Math.max(0, this.escapeTimer - dt);
+        document.getElementById('escape-timer').textContent = `${this.escapeTimer.toFixed(1)}s`;
+
+        // Auto-win if player runs directly into the Island Bay 1 bus doors
+        if (this.playerPos.z <= -63.8 && Math.abs(this.playerPos.x) <= 2.4) {
+            this.triggerWin();
+            return;
+        }
+
+        if (this.escapeTimer <= 0) {
+            this.triggerGameOver('The Island Bay 1 bus departed without you.');
+        }
+    }
+}
+
+window.onload = () => {
+    window.game = new EscapeRoomGame();
+};
+</script>
+</body>
+</html>
